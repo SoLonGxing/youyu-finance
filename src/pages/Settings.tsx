@@ -11,6 +11,7 @@ import {
   EyeOff,
   HardDrive,
   Info,
+  Layers,
   Lock,
   Pencil,
   Plus,
@@ -23,15 +24,16 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { AssetCategory } from '../types';
+import type { AssetCategory, AssetTypeDef, BuiltinAssetCategory } from '../types';
 import { useApp } from '../context/AppContext';
 import {
-  ASSET_CATEGORIES,
-  ASSET_CATEGORY_ORDER,
+  INSTITUTION_SUGGESTIONS,
   createDefaultInstitutions,
+  getAssetTypeLabel,
   REMINDER_DEFAULT_OPTIONS,
 } from '../data/categories';
 import { normalizeTime } from '../lib/date';
+import { uid } from '../lib/id';
 import { planMonthly, sumBy } from '../lib/money';
 import { parseBackupText } from '../lib/storage';
 import { Amount, IconTile, Switch } from '../components/ui';
@@ -48,6 +50,7 @@ export function Settings() {
     updateSettings,
     togglePrivacy,
     updateInstitutionDict,
+    updateAssetTypes,
     appLockEnabled,
     appLockFaceIdEnabled,
     appLockSupported,
@@ -71,10 +74,18 @@ export function Settings() {
   const [newInstitution, setNewInstitution] = useState('');
   const [editingInstitution, setEditingInstitution] = useState<string | null>(null);
   const [editingInstitutionValue, setEditingInstitutionValue] = useState('');
+  const [newAssetTypeName, setNewAssetTypeName] = useState('');
+  const [newAssetTypeTemplate, setNewAssetTypeTemplate] = useState<BuiltinAssetCategory>('cash');
+  const [editingAssetType, setEditingAssetType] = useState<AssetCategory | null>(null);
+  const [editingAssetTypeValue, setEditingAssetTypeValue] = useState('');
 
   const settings = data.settings;
-  const dictCategoryMeta = ASSET_CATEGORIES[dictCategory];
-  const institutionList = data.institutions[dictCategory] ?? [];
+  const activeDictCategory = data.assetTypes.some((type) => type.id === dictCategory)
+    ? dictCategory
+    : (data.assetTypes[0]?.id ?? 'bank');
+  const dictCategoryLabel = getAssetTypeLabel(data.assetTypes, activeDictCategory);
+  const institutionList = data.institutions[activeDictCategory] ?? [];
+  const assetTypeTemplates = data.assetTypes.filter((type) => type.builtin);
   const faceIdEnvironment = isFaceIdEnvironment();
   const notifyOn = settings.browserNotifyEnabled && permission === 'granted';
   const reminderTime = normalizeTime(settings.reminderTime);
@@ -166,12 +177,12 @@ export function Settings() {
       return;
     }
     if (institutionList.includes(value)) {
-      showToast('这个机构已经在当前类别的字典里了', 'info');
+      showToast('这个机构已经在当前类型的字典里了', 'info');
       return;
     }
     updateInstitutionDict({
       ...data.institutions,
-      [dictCategory]: [...institutionList, value],
+      [activeDictCategory]: [...institutionList, value],
     });
     setNewInstitution('');
     showToast('已添加到机构字典');
@@ -196,12 +207,12 @@ export function Settings() {
       return;
     }
     if (value !== editingInstitution && institutionList.includes(value)) {
-      showToast('这个机构已经在当前类别的字典里了', 'info');
+      showToast('这个机构已经在当前类型的字典里了', 'info');
       return;
     }
     updateInstitutionDict({
       ...data.institutions,
-      [dictCategory]: institutionList.map((item) =>
+      [activeDictCategory]: institutionList.map((item) =>
         item === editingInstitution ? value : item,
       ),
     });
@@ -213,7 +224,7 @@ export function Settings() {
   const handleDeleteInstitution = (name: string) => {
     updateInstitutionDict({
       ...data.institutions,
-      [dictCategory]: institutionList.filter((item) => item !== name),
+      [activeDictCategory]: institutionList.filter((item) => item !== name),
     });
     if (editingInstitution === name) {
       setEditingInstitution(null);
@@ -225,17 +236,105 @@ export function Settings() {
   const handleResetInstitutionDict = () => {
     requestConfirm({
       title: '恢复默认机构字典？',
-      description: '所有类别下自定义的机构都会被默认机构列表替换；已记录的资产名称和机构不会改变。',
+      description: '所有资产类型下自定义的机构都会被默认机构列表替换；已记录的资产名称和机构不会改变。',
       confirmLabel: '恢复默认',
       tone: 'danger',
       onConfirm: () => {
-        updateInstitutionDict(createDefaultInstitutions());
+        updateInstitutionDict(createDefaultInstitutions(data.assetTypes));
         setNewInstitution('');
         setEditingInstitution(null);
         setEditingInstitutionValue('');
         showToast('已恢复默认机构字典');
       },
     });
+  };
+
+  const handleAddAssetType = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = newAssetTypeName.trim();
+    if (!value) {
+      showToast('请输入资产类型名称', 'info');
+      return;
+    }
+    if (data.assetTypes.some((type) => type.label === value)) {
+      showToast('已经有同名的资产类型了', 'info');
+      return;
+    }
+    const template: BuiltinAssetCategory = data.assetTypes.some(
+      (type) => type.builtin && type.id === newAssetTypeTemplate,
+    )
+      ? newAssetTypeTemplate
+      : 'other';
+    const newType: AssetTypeDef = {
+      id: uid('custom'),
+      label: value,
+      template,
+      builtin: false,
+    };
+    updateAssetTypes([...data.assetTypes, newType], {
+      ...data.institutions,
+      [newType.id]: [...(INSTITUTION_SUGGESTIONS[template] ?? [])],
+    });
+    setNewAssetTypeName('');
+    showToast('已添加资产类型');
+  };
+
+  const handleStartEditAssetType = (type: AssetTypeDef) => {
+    setEditingAssetType(type.id);
+    setEditingAssetTypeValue(type.label);
+  };
+
+  const handleCancelEditAssetType = () => {
+    setEditingAssetType(null);
+    setEditingAssetTypeValue('');
+  };
+
+  const handleRenameAssetType = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingAssetType) return;
+    const value = editingAssetTypeValue.trim();
+    if (!value) {
+      showToast('请输入资产类型名称', 'info');
+      return;
+    }
+    const currentLabel = data.assetTypes.find((type) => type.id === editingAssetType)?.label;
+    if (value !== currentLabel && data.assetTypes.some((type) => type.label === value)) {
+      showToast('已经有同名的资产类型了', 'info');
+      return;
+    }
+    updateAssetTypes(
+      data.assetTypes.map((type) =>
+        type.id === editingAssetType ? { ...type, label: value } : type,
+      ),
+      data.institutions,
+    );
+    setEditingAssetType(null);
+    setEditingAssetTypeValue('');
+    showToast('资产类型名称已更新');
+  };
+
+  const handleDeleteAssetType = (type: AssetTypeDef) => {
+    if (type.builtin) {
+      showToast('内置资产类型不能删除，可以重命名', 'info');
+      return;
+    }
+    const usedCount = data.assets.filter((asset) => asset.category === type.id).length;
+    if (usedCount > 0) {
+      showToast(`还有 ${usedCount} 笔资产使用「${type.label}」，请先调整这些资产的类型`, 'info');
+      return;
+    }
+    const nextInstitutions = { ...data.institutions };
+    delete nextInstitutions[type.id];
+    updateAssetTypes(
+      data.assetTypes.filter((item) => item.id !== type.id),
+      nextInstitutions,
+    );
+    if (dictCategory === type.id) handleSelectDictCategory('bank');
+    if (editingAssetType === type.id) {
+      setEditingAssetType(null);
+      setEditingAssetTypeValue('');
+    }
+    showToast('已删除资产类型', 'info');
   };
 
   return (
@@ -275,7 +374,6 @@ export function Settings() {
               <IconTile icon={BellRing} color="#B88327" soft="#FAF1DF" />
               <div>
                 <h2>到期提醒</h2>
-                <p>选择提醒方式，设置默认提前天数与日历时间</p>
               </div>
             </div>
 
@@ -388,7 +486,6 @@ export function Settings() {
               <IconTile icon={Smartphone} color="#3F6FA8" soft="#EAF1F9" />
               <div>
                 <h2>在 iPhone 上使用</h2>
-                <p>添加到主屏幕与离线使用</p>
               </div>
             </div>
             <div className="settings-card-body">
@@ -428,7 +525,6 @@ export function Settings() {
               <IconTile icon={ScanFace} color="#1F6B54" soft="#E6F0EB" />
               <div>
                 <h2>应用锁</h2>
-                <p>用密码锁定应用；iPhone / iPad 可加 Face ID</p>
               </div>
               <div className="settings-card-side">
                 <Switch
@@ -510,7 +606,6 @@ export function Settings() {
               />
               <div>
                 <h2>隐私模式</h2>
-                <p>在公共场合查看时，一键隐藏所有金额</p>
               </div>
               <div className="settings-card-side">
                 <Switch checked={settings.privacyMode} onChange={togglePrivacy} label="隐私模式" />
@@ -539,7 +634,6 @@ export function Settings() {
               <IconTile icon={HardDrive} color="#1F6B54" soft="#E6F0EB" />
               <div>
                 <h2>数据备份</h2>
-                <p>导出 JSON 备份，随时导入恢复</p>
               </div>
             </div>
             <div className="settings-card-body">
@@ -613,31 +707,135 @@ export function Settings() {
             </div>
           </section>
 
+          <section className="card settings-card" id="asset-type-card">
+            <div className="settings-card-head">
+              <IconTile icon={Layers} color="#3F6FA8" soft="#EAF1F9" />
+              <div>
+                <h2>资产类型</h2>
+              </div>
+            </div>
+            <div className="settings-card-body">
+              <div className="institution-dict-list" aria-label="资产类型列表">
+                {data.assetTypes.map((type) => (
+                  <div className="institution-dict-row" key={type.id}>
+                    {editingAssetType === type.id ? (
+                      <form className="institution-dict-edit" onSubmit={handleRenameAssetType}>
+                        <input
+                          className="input"
+                          value={editingAssetTypeValue}
+                          onChange={(event) => setEditingAssetTypeValue(event.target.value)}
+                          maxLength={20}
+                          autoFocus
+                          aria-label={`重命名 ${type.label}`}
+                        />
+                        <button type="submit" className="btn btn-primary btn-sm">
+                          保存
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleCancelEditAssetType}
+                        >
+                          取消
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <span className="institution-dict-name">
+                          {type.label}
+                          {!type.builtin ? (
+                            <span className="asset-type-template">
+                              模板：{getAssetTypeLabel(data.assetTypes, type.template)}
+                            </span>
+                          ) : null}
+                        </span>
+                        <div className="institution-dict-actions">
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-sm"
+                            aria-label={`重命名 ${type.label}`}
+                            onClick={() => handleStartEditAssetType(type)}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          {!type.builtin ? (
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-sm danger"
+                              aria-label={`删除 ${type.label}`}
+                              onClick={() => handleDeleteAssetType(type)}
+                            >
+                              <X size={14} />
+                            </button>
+                          ) : null}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <form className="institution-dict-add asset-type-add" onSubmit={handleAddAssetType}>
+                <input
+                  className="input"
+                  value={newAssetTypeName}
+                  onChange={(event) => setNewAssetTypeName(event.target.value)}
+                  placeholder="新资产类型名称"
+                  maxLength={20}
+                  aria-label="新资产类型名称"
+                />
+                <div className="select-wrap">
+                  <select
+                    className="select"
+                    value={newAssetTypeTemplate}
+                    onChange={(event) =>
+                      setNewAssetTypeTemplate(event.target.value as BuiltinAssetCategory)
+                    }
+                    aria-label="模板类型"
+                  >
+                    {assetTypeTemplates.map((type) => (
+                      <option key={type.id} value={type.id}>
+                        模板：{type.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={15} className="select-chevron" />
+                </div>
+                <button type="submit" className="btn btn-secondary btn-sm">
+                  <Plus size={14} />
+                  添加
+                </button>
+              </form>
+              <p className="field-hint">
+                内置类型可重命名但不能删除；自定义类型沿用模板的字段、默认属性和机构建议，有资产使用时不能删除。
+              </p>
+            </div>
+          </section>
+
           <section className="card settings-card" id="institution-dict-card">
             <div className="settings-card-head">
               <IconTile icon={Building2} color="#B88327" soft="#FAF1DF" />
               <div>
                 <h2>机构字典</h2>
-                <p>按资产类别维护常用机构，新增资产时可直接选择</p>
               </div>
             </div>
             <div className="settings-card-body">
               <div className="field">
                 <label className="field-label" htmlFor="institution-dict-category">
-                  资产类别
+                  资产类型
                 </label>
                 <div className="select-wrap">
                   <select
                     id="institution-dict-category"
                     className="select"
-                    value={dictCategory}
+                    value={activeDictCategory}
                     onChange={(event) =>
                       handleSelectDictCategory(event.target.value as AssetCategory)
                     }
                   >
-                    {ASSET_CATEGORY_ORDER.map((key) => (
-                      <option key={key} value={key}>
-                        {ASSET_CATEGORIES[key].label}（{data.institutions[key]?.length ?? 0}）
+                    {data.assetTypes.map((type) => (
+                      <option key={type.id} value={type.id}>
+                        {type.label}（{data.institutions[type.id]?.length ?? 0}）
                       </option>
                     ))}
                   </select>
@@ -647,10 +845,10 @@ export function Settings() {
 
               <div
                 className="institution-dict-list"
-                aria-label={`${dictCategoryMeta.label}机构列表`}
+                aria-label={`${dictCategoryLabel}机构列表`}
               >
                 {institutionList.length === 0 ? (
-                  <p className="field-hint">这个类别还没有常用机构，在下方添加。</p>
+                  <p className="field-hint">这个资产类型还没有常用机构，在下方添加。</p>
                 ) : (
                   institutionList.map((item) => (
                     <div className="institution-dict-row" key={item}>
@@ -718,7 +916,7 @@ export function Settings() {
                 </button>
               </form>
               <p className="field-hint">
-                这里维护的机构会出现在对应类别「所属机构」的建议里；修改字典不会改动已记录资产里的机构名称。
+                这里维护的机构会出现在对应资产类型的「所属机构」建议里；修改字典不会改动已记录资产里的机构名称。
               </p>
               <button
                 type="button"
@@ -736,7 +934,6 @@ export function Settings() {
               <IconTile icon={ShieldCheck} color="#3F7C78" soft="#E8F3F1" />
               <div>
                 <h2>关于有余</h2>
-                <p>网页版 v1.2 · 可安装到主屏幕并离线使用</p>
               </div>
             </div>
             <div className="settings-card-body">

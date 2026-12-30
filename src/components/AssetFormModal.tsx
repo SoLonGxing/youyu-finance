@@ -4,11 +4,11 @@ import { Building2, Check, Wallet } from 'lucide-react';
 import type { Asset, AssetCategory, AssetNature } from '../types';
 import { useApp } from '../context/AppContext';
 import {
-  ASSET_CATEGORIES,
-  ASSET_CATEGORY_ORDER,
   ASSET_NATURES,
   ASSET_NATURE_ORDER,
   defaultAssetNature,
+  getAssetCategoryMeta,
+  getAssetTypeTemplate,
 } from '../data/categories';
 import { ASSET_CATEGORY_FORM_CONFIG } from '../data/assetFields';
 import type { AssetFieldKey } from '../data/assetFields';
@@ -43,10 +43,15 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
   const { data, today, saveAsset } = useApp();
   const isEdit = Boolean(asset);
 
+  const initialCategory =
+    asset?.category ??
+    (data.assetTypes.some((type) => type.id === 'bank')
+      ? 'bank'
+      : (data.assetTypes[0]?.id ?? 'other'));
   const [name, setName] = useState(asset?.name ?? '');
-  const [category, setCategory] = useState<AssetCategory>(asset?.category ?? 'bank');
+  const [category, setCategory] = useState<AssetCategory>(initialCategory);
   const [nature, setNature] = useState<AssetNature>(
-    asset?.nature ?? defaultAssetNature(asset?.category ?? 'bank'),
+    asset?.nature ?? defaultAssetNature(getAssetTypeTemplate(data.assetTypes, initialCategory)),
   );
   // 用户手动选过资产属性后，切换类别不再覆盖其选择；否则按类别给默认值
   const [natureTouched, setNatureTouched] = useState(false);
@@ -68,7 +73,8 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
   const [note, setNote] = useState(asset?.note ?? '');
   const [errors, setErrors] = useState<FormErrors>({});
 
-  const config = ASSET_CATEGORY_FORM_CONFIG[category];
+  const template = getAssetTypeTemplate(data.assetTypes, category);
+  const config = ASSET_CATEGORY_FORM_CONFIG[template];
   const hasField = (field: AssetFieldKey) => config.fields.includes(field);
   const labelFor = (field: AssetFieldKey, fallback: string) => config.labels[field] ?? fallback;
 
@@ -84,7 +90,9 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
 
   const handleSelectCategory = (key: AssetCategory) => {
     setCategory(key);
-    if (!natureTouched) setNature(defaultAssetNature(key));
+    if (!natureTouched) {
+      setNature(defaultAssetNature(getAssetTypeTemplate(data.assetTypes, key)));
+    }
     setErrors({});
   };
 
@@ -400,18 +408,18 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
           <div className="field">
             <span className="field-label">资产类别</span>
             <div className="choice-grid cols-5">
-              {ASSET_CATEGORY_ORDER.map((key) => {
-                const meta = ASSET_CATEGORIES[key];
+              {data.assetTypes.map((type) => {
+                const meta = getAssetCategoryMeta(data.assetTypes, type.id);
                 const Icon = meta.icon;
-                const selected = category === key;
+                const selected = category === type.id;
                 const style: ToneStyle = { '--tone': meta.color, '--tone-soft': meta.soft };
                 return (
                   <button
-                    key={key}
+                    key={type.id}
                     type="button"
                     className={`choice ${selected ? 'selected' : ''}`}
                     style={style}
-                    onClick={() => handleSelectCategory(key)}
+                    onClick={() => handleSelectCategory(type.id)}
                     aria-pressed={selected}
                   >
                     <Icon className="choice-icon" size={18} strokeWidth={2} />
@@ -450,7 +458,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
               })}
             </div>
             <p className="field-hint">
-              {natureMeta.label}：{natureMeta.description}。选择「房产车辆」时默认固定资产，可手动调整。
+              {natureMeta.label}：{natureMeta.description}。选择「房产车辆」模板时默认固定资产，可手动调整。
             </p>
           </div>
 

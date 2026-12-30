@@ -19,7 +19,16 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import type { AssetCategory, AssetNature, Cycle, InstitutionDictionary, LiabilityCategory, PlanKind } from '../types';
+import type {
+  AssetCategory,
+  AssetNature,
+  AssetTypeDef,
+  BuiltinAssetCategory,
+  Cycle,
+  InstitutionDictionary,
+  LiabilityCategory,
+  PlanKind,
+} from '../types';
 
 export interface CategoryMeta {
   label: string;
@@ -29,7 +38,7 @@ export interface CategoryMeta {
   icon: LucideIcon;
 }
 
-export const ASSET_CATEGORY_ORDER: AssetCategory[] = [
+export const ASSET_CATEGORY_ORDER: BuiltinAssetCategory[] = [
   'cash',
   'bank',
   'ewallet',
@@ -41,7 +50,7 @@ export const ASSET_CATEGORY_ORDER: AssetCategory[] = [
   'other',
 ];
 
-export const ASSET_CATEGORIES: Record<AssetCategory, CategoryMeta> = {
+export const ASSET_CATEGORIES: Record<BuiltinAssetCategory, CategoryMeta> = {
   cash: { label: '现金', shortLabel: '现金', color: '#B88327', soft: '#FAF1DF', icon: Banknote },
   bank: { label: '银行卡', shortLabel: '银行卡', color: '#1F6B54', soft: '#E6F0EB', icon: Landmark },
   ewallet: { label: '电子钱包', shortLabel: '电子钱包', color: '#3F6FA8', soft: '#EAF1F9', icon: Smartphone },
@@ -52,6 +61,54 @@ export const ASSET_CATEGORIES: Record<AssetCategory, CategoryMeta> = {
   receivable: { label: '应收款', shortLabel: '应收款', color: '#4D855F', soft: '#EAF3EC', icon: HandCoins },
   other: { label: '其他资产', shortLabel: '其他资产', color: '#6F7A74', soft: '#EEF0ED', icon: Gem },
 };
+
+export function isBuiltinAssetCategory(value: unknown): value is BuiltinAssetCategory {
+  return typeof value === 'string' && (ASSET_CATEGORY_ORDER as readonly string[]).includes(value);
+}
+
+/** 默认资产类型：9 个内置类型（可重命名，但不可删除） */
+export function createDefaultAssetTypes(): AssetTypeDef[] {
+  return ASSET_CATEGORY_ORDER.map((id) => ({
+    id,
+    label: ASSET_CATEGORIES[id].label,
+    template: id,
+    builtin: true,
+  }));
+}
+
+const FALLBACK_ASSET_TYPE: AssetTypeDef = {
+  id: 'other',
+  label: ASSET_CATEGORIES.other.label,
+  template: 'other',
+  builtin: true,
+};
+
+export function getAssetTypeDef(types: AssetTypeDef[], id: AssetCategory): AssetTypeDef {
+  return types.find((item) => item.id === id) ?? FALLBACK_ASSET_TYPE;
+}
+
+/** 自定义类型的字段 / 属性 / 机构规则沿用其模板；找不到时回退到「其他资产」 */
+export function getAssetTypeTemplate(
+  types: AssetTypeDef[],
+  id: AssetCategory,
+): BuiltinAssetCategory {
+  const found = types.find((item) => item.id === id);
+  if (!found || !isBuiltinAssetCategory(found.template)) return 'other';
+  return found.template;
+}
+
+export function getAssetTypeLabel(types: AssetTypeDef[], id: AssetCategory): string {
+  return getAssetTypeDef(types, id).label;
+}
+
+export function getAssetCategoryMeta(types: AssetTypeDef[], id: AssetCategory): CategoryMeta {
+  const def = types.find((item) => item.id === id);
+  const template: BuiltinAssetCategory =
+    def && isBuiltinAssetCategory(def.template) ? def.template : 'other';
+  const base = ASSET_CATEGORIES[template];
+  if (!def) return base;
+  return { ...base, label: def.label, shortLabel: def.label };
+}
 
 export const ASSET_NATURE_ORDER: AssetNature[] = ['fixed', 'nonfixed'];
 
@@ -74,13 +131,13 @@ export const ASSET_NATURES: Record<AssetNature, CategoryMeta & { description: st
   },
 };
 
-/** 未单独指定资产属性时的默认值：房产车辆默认固定资产，其余默认非固定资产 */
-export function defaultAssetNature(category: AssetCategory): AssetNature {
-  return category === 'property' ? 'fixed' : 'nonfixed';
+/** 未单独指定资产属性时的默认值：房产车辆模板默认固定资产，其余默认非固定资产 */
+export function defaultAssetNature(template: BuiltinAssetCategory): AssetNature {
+  return template === 'property' ? 'fixed' : 'nonfixed';
 }
 
-/** 按机构筛选时，展示与资产类别一致的机构建议 */
-export const INSTITUTION_SUGGESTIONS: Record<AssetCategory, string[]> = {
+/** 按机构筛选时，展示与资产类型模板一致的机构建议 */
+export const INSTITUTION_SUGGESTIONS: Record<BuiltinAssetCategory, string[]> = {
   cash: ['现金'],
   bank: ['招商银行', '工商银行', '建设银行', '农业银行', '中国银行', '交通银行', '邮储银行', '中信银行', '浦发银行', '民生银行'],
   ewallet: ['支付宝', '微信支付', '云闪付', 'Apple 钱包'],
@@ -92,10 +149,15 @@ export const INSTITUTION_SUGGESTIONS: Record<AssetCategory, string[]> = {
   other: ['住房公积金管理中心', '社保个人账户', '个人'],
 };
 
-/** 返回一份可编辑的默认机构字典（每个类别独立数组，避免修改默认常量） */
-export function createDefaultInstitutions(): InstitutionDictionary {
-  return ASSET_CATEGORY_ORDER.reduce((result, category) => {
-    result[category] = [...INSTITUTION_SUGGESTIONS[category]];
+/** 返回一份可编辑的默认机构字典（每个类型独立数组；自定义类型沿用模板的默认机构） */
+export function createDefaultInstitutions(
+  assetTypes: AssetTypeDef[] = createDefaultAssetTypes(),
+): InstitutionDictionary {
+  return assetTypes.reduce((result, type) => {
+    const template: BuiltinAssetCategory = isBuiltinAssetCategory(type.template)
+      ? type.template
+      : 'other';
+    result[type.id] = [...INSTITUTION_SUGGESTIONS[template]];
     return result;
   }, {} as InstitutionDictionary);
 }

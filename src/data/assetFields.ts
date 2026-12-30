@@ -1,4 +1,4 @@
-import type { AssetCategory } from '../types';
+import type { BuiltinAssetCategory } from '../types';
 
 export type AssetFieldKey =
   | 'cardLast4'
@@ -19,7 +19,7 @@ export interface AssetCategoryFormConfig {
   labels: Partial<Record<AssetFieldKey, string>>;
 }
 
-export const ASSET_CATEGORY_FORM_CONFIG: Record<AssetCategory, AssetCategoryFormConfig> = {
+export const ASSET_CATEGORY_FORM_CONFIG: Record<BuiltinAssetCategory, AssetCategoryFormConfig> = {
   cash: {
     namePlaceholder: '例如：现金零钱、备用金',
     institutionLabel: '存放位置',
@@ -113,10 +113,14 @@ export const ASSET_CATEGORY_FORM_CONFIG: Record<AssetCategory, AssetCategoryForm
   },
 };
 
-export function assetCategorySupports(category: AssetCategory, field: AssetFieldKey): boolean {
-  return ASSET_CATEGORY_FORM_CONFIG[category].fields.includes(field);
+export function assetCategorySupports(template: BuiltinAssetCategory, field: AssetFieldKey): boolean {
+  return ASSET_CATEGORY_FORM_CONFIG[template].fields.includes(field);
 }
 
-export function assetFieldLabel(category: AssetCategory, field: AssetFieldKey, fallback: string): string {
-  return ASSET_CATEGORY_FORM_CONFIG[category].labels[field] ?? fallback;
+export function assetFieldLabel(
+  template: BuiltinAssetCategory,
+  field: AssetFieldKey,
+  fallback: string,
+): string {
+  return ASSET_CATEGORY_FORM_CONFIG[template].labels[field] ?? fallback;
 }

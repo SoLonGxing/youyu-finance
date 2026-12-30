@@ -1,4 +1,4 @@
-export type AssetCategory =
+export type BuiltinAssetCategory =
   | 'cash'
   | 'bank'
   | 'ewallet'
@@ -8,6 +8,17 @@ export type AssetCategory =
   | 'property'
   | 'receivable'
   | 'other';
+
+/** 资产类型 id：内置类型或用户新增的自定义类型 */
+export type AssetCategory = string;
+
+/** 资产类型定义：自定义类型沿用某个内置类型的字段 / 属性 / 机构模板 */
+export interface AssetTypeDef {
+  id: AssetCategory;
+  label: string;
+  template: BuiltinAssetCategory;
+  builtin: boolean;
+}
 
 /** 资产属性：固定资产（房产、车辆等）或非固定资产（现金、存款、理财等） */
 export type AssetNature = 'fixed' | 'nonfixed';
@@ -79,8 +90,8 @@ export interface AssetInput {
   note: string;
 }
 
-/** 按资产类别维护的机构字典（可编辑；旧备份缺少时使用默认字典） */
-export type InstitutionDictionary = Record<AssetCategory, string[]>;
+/** 按资产类型维护的机构字典（可编辑；旧备份缺少时使用默认字典） */
+export type InstitutionDictionary = Record<string, string[]>;
 
 export interface Liability {
   id: string;
@@ -177,7 +188,9 @@ export interface AppData {
   liabilities: Liability[];
   plans: Plan[];
   records: FlowRecord[];
-  /** 按资产类别维护的机构字典 */
+  /** 资产类型列表（内置 9 类 + 自定义类型，顺序即展示顺序） */
+  assetTypes: AssetTypeDef[];
+  /** 按资产类型维护的机构字典 */
   institutions: InstitutionDictionary;
   settings: AppSettings;
 }

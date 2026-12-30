@@ -2,8 +2,8 @@ import type {
   AppData,
   AppSettings,
   Asset,
-  AssetCategory,
   AssetNature,
+  AssetTypeDef,
   Cycle,
   FlowRecord,
   InstitutionDictionary,
@@ -14,7 +14,13 @@ import type {
   RecordSource,
 } from '../types';
 import { createEmptyData, createSampleData, DEFAULT_SETTINGS } from '../data/sample';
-import { createDefaultInstitutions } from '../data/categories';
+import {
+  createDefaultAssetTypes,
+  createDefaultInstitutions,
+  defaultAssetNature,
+  getAssetTypeTemplate,
+  isBuiltinAssetCategory,
+} from '../data/categories';
 import {
   addDaysKey,
   DEFAULT_MATURITY_DATE,
@@ -28,17 +34,6 @@ import { roundMoney } from './money';
 
 export const STORAGE_KEY = 'youyu-finance:data:v1';
 
-const ASSET_CATEGORIES: readonly AssetCategory[] = [
-  'cash',
-  'bank',
-  'ewallet',
-  'demandDeposit',
-  'timeDeposit',
-  'investment',
-  'property',
-  'receivable',
-  'other',
-];
 const ASSET_NATURES: readonly AssetNature[] = ['fixed', 'nonfixed'];
 const LIABILITY_CATEGORIES: readonly LiabilityCategory[] = [
   'mortgage',
@@ -108,18 +103,53 @@ function parseSettings(raw: unknown): AppSettings {
   };
 }
 
-/** 解析机构字典：缺失类别使用默认机构；显式空数组表示用户删空了这个类别 */
-function parseInstitutions(raw: unknown): InstitutionDictionary {
-  const result = createDefaultInstitutions();
+/** 解析资产类型：旧备份缺省补默认 9 类；内置类型保留固定 id 与顺序，自定义类型按模板恢复 */
+function parseAssetTypes(raw: unknown): AssetTypeDef[] {
+  const defaults = createDefaultAssetTypes();
+  if (!Array.isArray(raw)) return defaults;
+  const seen = new Set<string>();
+  const labelOverrides = new Map<string, string>();
+  const customTypes: AssetTypeDef[] = [];
+  let customIndex = 0;
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const id = asString(item.id).trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const label = asString(item.label).trim().slice(0, 30);
+    if (isBuiltinAssetCategory(id)) {
+      if (label) labelOverrides.set(id, label);
+      continue;
+    }
+    customIndex += 1;
+    const template = isBuiltinAssetCategory(item.template) ? item.template : 'other';
+    customTypes.push({
+      id,
+      label: label || `自定义类型${customIndex}`,
+      template,
+      builtin: false,
+    });
+  }
+  const builtinTypes = defaults.map((item) => ({
+    ...item,
+    label: labelOverrides.get(item.id) ?? item.label,
+  }));
+  return [...builtinTypes, ...customTypes];
+}
+
+/** 解析机构字典：缺失类型使用默认机构；显式空数组表示用户删空了这个类型 */
+function parseInstitutions(raw: unknown, assetTypes: AssetTypeDef[]): InstitutionDictionary {
+  const result = createDefaultInstitutions(assetTypes);
   if (!isRecord(raw)) return result;
-  for (const category of ASSET_CATEGORIES) {
-    const value = raw[category];
+  for (const type of assetTypes) {
+    if (!(type.id in raw)) continue;
+    const value = raw[type.id];
     if (!Array.isArray(value)) continue;
     const names = value
       .filter((item): item is string => typeof item === 'string')
       .map((item) => item.trim())
       .filter(Boolean);
-    result[category] = Array.from(new Set(names));
+    result[type.id] = Array.from(new Set(names));
   }
   return result;
 }
@@ -146,6 +176,8 @@ export function parseAppData(raw: unknown): AppData {
 
   const fallbackTime = nowIso();
   const today = todayKey();
+  const assetTypes = parseAssetTypes(raw.assetTypes);
+  const allowedCategories = new Set(assetTypes.map((type) => type.id));
 
   const assetIds = new Set<string>();
   const parsedAssets: Asset[] = assets.map((item, index) => {
@@ -153,11 +185,11 @@ export function parseAppData(raw: unknown): AppData {
     const name = asString(item.name).trim();
     if (!name) throw new Error(`资产第 ${index + 1} 条缺少名称`);
     const createdAt = asString(item.createdAt, fallbackTime);
-    // 旧数据 / 旧备份里的 deposit（原「存款 / 稳健」）归入活期存款
-    const category: AssetCategory =
-      item.category === 'deposit'
-        ? 'demandDeposit'
-        : asEnum(item.category, ASSET_CATEGORIES, 'other');
+    // 旧数据 / 旧备份里的 deposit（原「存款 / 稳健」）归入活期存款；未知类型回退到其他资产
+    const rawCategory =
+      item.category === 'deposit' ? 'demandDeposit' : asString(item.category).trim();
+    const category = allowedCategories.has(rawCategory) ? rawCategory : 'other';
+    const template = getAssetTypeTemplate(assetTypes, category);
     const rawMaturityDate = asString(item.maturityDate).trim();
     // 旧数据 / 旧备份没有到期日字段：默认 9999-12-31（活期等无到期日产品）
     const maturityDate = isValidDateKey(rawMaturityDate) ? rawMaturityDate : DEFAULT_MATURITY_DATE;
@@ -165,8 +197,8 @@ export function parseAppData(raw: unknown): AppData {
       id: uniqueId(item.id, 'asset', index, assetIds),
       name,
       category,
-      // 旧数据 / 旧备份没有 nature 字段：房产车辆默认固定资产，其余默认非固定资产
-      nature: asEnum(item.nature, ASSET_NATURES, category === 'property' ? 'fixed' : 'nonfixed'),
+      // 旧数据 / 旧备份没有 nature 字段：按类型模板取默认值（房产车辆默认固定资产）
+      nature: asEnum(item.nature, ASSET_NATURES, defaultAssetNature(template)),
       institution: asString(item.institution).trim() || '未注明机构',
       balance: Math.max(0, roundMoney(asNumber(item.balance, 0))),
       maturityDate,
@@ -260,7 +292,8 @@ export function parseAppData(raw: unknown): AppData {
     liabilities: parsedLiabilities,
     plans: parsedPlans,
     records: parsedRecords,
-    institutions: parseInstitutions(raw.institutions),
+    assetTypes,
+    institutions: parseInstitutions(raw.institutions, assetTypes),
     settings: parseSettings(raw.settings),
   };
 }

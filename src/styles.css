@@ -5491,6 +5491,31 @@ input[type='time'].input {
   margin-top: 10px;
 }
 
+/* 资产类型编辑 */
+.asset-type-template {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.asset-type-add {
+  flex-wrap: wrap;
+}
+
+.asset-type-add .input {
+  flex: 1 1 130px;
+}
+
+.asset-type-add .select-wrap {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+.asset-type-add .select {
+  width: 100%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

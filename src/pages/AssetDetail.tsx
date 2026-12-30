@@ -1,6 +1,6 @@
 import { ArrowLeft, Building2, Pencil, Trash2, Wallet } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { ASSET_CATEGORIES, ASSET_NATURES } from '../data/categories';
+import { ASSET_NATURES, getAssetCategoryMeta, getAssetTypeTemplate } from '../data/categories';
 import { ASSET_CATEGORY_FORM_CONFIG, assetCategorySupports, assetFieldLabel } from '../data/assetFields';
 import { DEFAULT_MATURITY_DATE, formatMonthDayFromIso, formatSlashDate } from '../lib/date';
 import { Amount, EmptyState } from '../components/ui';
@@ -12,6 +12,8 @@ import { Amount, EmptyState } from '../components/ui';
 export function AssetDetail({ assetId }: { assetId: string | null }) {
   const { data, navigate, openModal, requestConfirm, deleteAsset } = useApp();
   const asset = assetId ? data.assets.find((item) => item.id === assetId) : undefined;
+  const categoryMeta = getAssetCategoryMeta(data.assetTypes, asset?.category ?? 'other');
+  const categoryTemplate = getAssetTypeTemplate(data.assetTypes, asset?.category ?? 'other');
 
   const handleDelete = () => {
     if (!asset) return;
@@ -43,11 +45,11 @@ export function AssetDetail({ assetId }: { assetId: string | null }) {
               <span
                 className="entity-badge"
                 style={{
-                  background: ASSET_CATEGORIES[asset.category].soft,
-                  color: ASSET_CATEGORIES[asset.category].color,
+                  background: categoryMeta.soft,
+                  color: categoryMeta.color,
                 }}
               >
-                {ASSET_CATEGORIES[asset.category].label}
+                {categoryMeta.label}
               </span>
               <span
                 className="entity-badge"
@@ -92,51 +94,51 @@ export function AssetDetail({ assetId }: { assetId: string | null }) {
             <dl className="detail-list">
               <div className="detail-row">
                 <dt>资产类别</dt>
-                <dd>{ASSET_CATEGORIES[asset.category].label}</dd>
+                <dd>{categoryMeta.label}</dd>
               </div>
               <div className="detail-row">
                 <dt>资产属性</dt>
                 <dd>{ASSET_NATURES[asset.nature].label}</dd>
               </div>
               <div className="detail-row">
-                <dt>{ASSET_CATEGORY_FORM_CONFIG[asset.category].institutionLabel}</dt>
+                <dt>{ASSET_CATEGORY_FORM_CONFIG[categoryTemplate].institutionLabel}</dt>
                 <dd>{asset.institution}</dd>
               </div>
-              {assetCategorySupports(asset.category, 'cardLast4') && asset.cardLast4 ? (
+              {assetCategorySupports(categoryTemplate, 'cardLast4') && asset.cardLast4 ? (
                 <div className="detail-row">
-                  <dt>{assetFieldLabel(asset.category, 'cardLast4', '卡号尾号')}</dt>
+                  <dt>{assetFieldLabel(categoryTemplate, 'cardLast4', '卡号尾号')}</dt>
                   <dd>{asset.cardLast4}</dd>
                 </div>
               ) : null}
-              {assetCategorySupports(asset.category, 'annualRate') && asset.annualRate > 0 ? (
+              {assetCategorySupports(categoryTemplate, 'annualRate') && asset.annualRate > 0 ? (
                 <div className="detail-row">
-                  <dt>{assetFieldLabel(asset.category, 'annualRate', '年利率')}</dt>
+                  <dt>{assetFieldLabel(categoryTemplate, 'annualRate', '年利率')}</dt>
                   <dd>{asset.annualRate}%</dd>
                 </div>
               ) : null}
-              {assetCategorySupports(asset.category, 'startDate') && asset.startDate ? (
+              {assetCategorySupports(categoryTemplate, 'startDate') && asset.startDate ? (
                 <div className="detail-row">
-                  <dt>{assetFieldLabel(asset.category, 'startDate', '起息日')}</dt>
+                  <dt>{assetFieldLabel(categoryTemplate, 'startDate', '起息日')}</dt>
                   <dd>{formatSlashDate(asset.startDate)}</dd>
                 </div>
               ) : null}
-              {assetCategorySupports(asset.category, 'costBasis') && asset.costBasis > 0 ? (
+              {assetCategorySupports(categoryTemplate, 'costBasis') && asset.costBasis > 0 ? (
                 <div className="detail-row">
-                  <dt>{assetFieldLabel(asset.category, 'costBasis', '投入本金')}</dt>
+                  <dt>{assetFieldLabel(categoryTemplate, 'costBasis', '投入本金')}</dt>
                   <dd>
                     <Amount value={asset.costBasis} />
                   </dd>
                 </div>
               ) : null}
-              {assetCategorySupports(asset.category, 'purchaseDate') && asset.purchaseDate ? (
+              {assetCategorySupports(categoryTemplate, 'purchaseDate') && asset.purchaseDate ? (
                 <div className="detail-row">
-                  <dt>{assetFieldLabel(asset.category, 'purchaseDate', '购入日期')}</dt>
+                  <dt>{assetFieldLabel(categoryTemplate, 'purchaseDate', '购入日期')}</dt>
                   <dd>{formatSlashDate(asset.purchaseDate)}</dd>
                 </div>
               ) : null}
-              {assetCategorySupports(asset.category, 'maturityDate') ? (
+              {assetCategorySupports(categoryTemplate, 'maturityDate') ? (
                 <div className="detail-row">
-                  <dt>{assetFieldLabel(asset.category, 'maturityDate', '到期日')}</dt>
+                  <dt>{assetFieldLabel(categoryTemplate, 'maturityDate', '到期日')}</dt>
                   <dd>
                     {formatSlashDate(asset.maturityDate)}
                     {asset.maturityDate === DEFAULT_MATURITY_DATE ? (
@@ -145,9 +147,9 @@ export function AssetDetail({ assetId }: { assetId: string | null }) {
                   </dd>
                 </div>
               ) : null}
-              {assetCategorySupports(asset.category, 'maturityInterest') ? (
+              {assetCategorySupports(categoryTemplate, 'maturityInterest') ? (
                 <div className="detail-row">
-                  <dt>{assetFieldLabel(asset.category, 'maturityInterest', '到期利息')}</dt>
+                  <dt>{assetFieldLabel(categoryTemplate, 'maturityInterest', '到期利息')}</dt>
                   <dd>
                     <Amount value={asset.maturityInterest} />
                   </dd>

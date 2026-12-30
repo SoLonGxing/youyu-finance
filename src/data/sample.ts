@@ -1,6 +1,6 @@
 import type { AppData, AppSettings } from '../types';
 import { addDaysKey, DEFAULT_MATURITY_DATE, nextDateForDay, toDateKey } from '../lib/date';
-import { createDefaultInstitutions } from './categories';
+import { createDefaultAssetTypes, createDefaultInstitutions } from './categories';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   browserNotifyEnabled: false,
@@ -24,6 +24,7 @@ export function createEmptyData(): AppData {
     liabilities: [],
     plans: [],
     records: [],
+    assetTypes: createDefaultAssetTypes(),
     institutions: createDefaultInstitutions(),
     settings: { ...DEFAULT_SETTINGS },
   };
@@ -376,6 +377,7 @@ export function createSampleData(now: Date = new Date()): AppData {
     liabilities,
     plans,
     records,
+    assetTypes: createDefaultAssetTypes(),
     institutions: createDefaultInstitutions(),
     settings: { ...DEFAULT_SETTINGS },
   };

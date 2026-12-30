@@ -3,6 +3,7 @@ import type {
   AppData,
   AppSettings,
   AssetInput,
+  AssetTypeDef,
   ConfirmState,
   FlowRecord,
   IncomeInput,
@@ -350,6 +351,17 @@ export default function App() {
     setData((prev) => ({ ...prev, institutions: next }));
   }, []);
 
+  const updateAssetTypes = useCallback(
+    (nextTypes: AssetTypeDef[], nextInstitutions: InstitutionDictionary) => {
+      setData((prev) => ({
+        ...prev,
+        assetTypes: nextTypes,
+        institutions: nextInstitutions,
+      }));
+    },
+    [],
+  );
+
   const openModal = useCallback((next: NonNullable<ModalState>) => setModal(next), []);
   const closeModal = useCallback(() => setModal(null), []);
   const requestConfirm = useCallback((next: ConfirmState) => setConfirm(next), []);
@@ -682,6 +694,7 @@ export default function App() {
       updateSettings,
       togglePrivacy,
       updateInstitutionDict,
+      updateAssetTypes,
       appLockEnabled: Boolean(lockConfig),
       appLockFaceIdEnabled: Boolean(lockConfig && hasFaceIdCredential(lockConfig)),
       appLockSupported,
@@ -728,6 +741,7 @@ export default function App() {
       updateSettings,
       togglePrivacy,
       updateInstitutionDict,
+      updateAssetTypes,
       lockConfig,
       appLockSupported,
       applyAppLockConfig,
