@@ -2,8 +2,8 @@ import type {
   AppData,
   AppSettings,
   Asset,
+  AssetCategory,
   AssetNature,
-  AssetTypeDef,
   Cycle,
   FlowRecord,
   InstitutionDictionary,
@@ -15,11 +15,9 @@ import type {
 } from '../types';
 import { createEmptyData, createSampleData, DEFAULT_SETTINGS } from '../data/sample';
 import {
-  createDefaultAssetTypes,
+  ASSET_CATEGORY_ORDER,
   createDefaultInstitutions,
   defaultAssetNature,
-  getAssetTypeTemplate,
-  isBuiltinAssetCategory,
 } from '../data/categories';
 import {
   addDaysKey,
@@ -103,53 +101,35 @@ function parseSettings(raw: unknown): AppSettings {
   };
 }
 
-/** 解析资产类型：旧备份缺省补默认 9 类；内置类型保留固定 id 与顺序，自定义类型按模板恢复 */
-function parseAssetTypes(raw: unknown): AssetTypeDef[] {
-  const defaults = createDefaultAssetTypes();
-  if (!Array.isArray(raw)) return defaults;
-  const seen = new Set<string>();
-  const labelOverrides = new Map<string, string>();
-  const customTypes: AssetTypeDef[] = [];
-  let customIndex = 0;
+/** 兼容旧版自定义资产类型：把自定义类型 id 映射回它使用的内置模板 */
+function parseLegacyAssetTypeTemplates(raw: unknown): Map<string, AssetCategory> {
+  const result = new Map<string, AssetCategory>();
+  if (!Array.isArray(raw)) return result;
+  const builtin = new Set<string>(ASSET_CATEGORY_ORDER);
   for (const item of raw) {
     if (!isRecord(item)) continue;
     const id = asString(item.id).trim();
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    const label = asString(item.label).trim().slice(0, 30);
-    if (isBuiltinAssetCategory(id)) {
-      if (label) labelOverrides.set(id, label);
-      continue;
+    if (!id || builtin.has(id)) continue;
+    const template = asString(item.template).trim();
+    if ((ASSET_CATEGORY_ORDER as readonly string[]).includes(template)) {
+      result.set(id, template as AssetCategory);
     }
-    customIndex += 1;
-    const template = isBuiltinAssetCategory(item.template) ? item.template : 'other';
-    customTypes.push({
-      id,
-      label: label || `自定义类型${customIndex}`,
-      template,
-      builtin: false,
-    });
   }
-  const builtinTypes = defaults.map((item) => ({
-    ...item,
-    label: labelOverrides.get(item.id) ?? item.label,
-  }));
-  return [...builtinTypes, ...customTypes];
+  return result;
 }
 
-/** 解析机构字典：缺失类型使用默认机构；显式空数组表示用户删空了这个类型 */
-function parseInstitutions(raw: unknown, assetTypes: AssetTypeDef[]): InstitutionDictionary {
-  const result = createDefaultInstitutions(assetTypes);
+/** 解析机构字典：缺失类别使用默认机构；显式空数组表示用户删空了这个类别 */
+function parseInstitutions(raw: unknown): InstitutionDictionary {
+  const result = createDefaultInstitutions();
   if (!isRecord(raw)) return result;
-  for (const type of assetTypes) {
-    if (!(type.id in raw)) continue;
-    const value = raw[type.id];
+  for (const category of ASSET_CATEGORY_ORDER) {
+    const value = raw[category];
     if (!Array.isArray(value)) continue;
     const names = value
       .filter((item): item is string => typeof item === 'string')
       .map((item) => item.trim())
       .filter(Boolean);
-    result[type.id] = Array.from(new Set(names));
+    result[category] = Array.from(new Set(names));
   }
   return result;
 }
@@ -176,8 +156,7 @@ export function parseAppData(raw: unknown): AppData {
 
   const fallbackTime = nowIso();
   const today = todayKey();
-  const assetTypes = parseAssetTypes(raw.assetTypes);
-  const allowedCategories = new Set(assetTypes.map((type) => type.id));
+  const legacyAssetTypeTemplates = parseLegacyAssetTypeTemplates(raw.assetTypes);
 
   const assetIds = new Set<string>();
   const parsedAssets: Asset[] = assets.map((item, index) => {
@@ -185,11 +164,12 @@ export function parseAppData(raw: unknown): AppData {
     const name = asString(item.name).trim();
     if (!name) throw new Error(`资产第 ${index + 1} 条缺少名称`);
     const createdAt = asString(item.createdAt, fallbackTime);
-    // 旧数据 / 旧备份里的 deposit（原「存款 / 稳健」）归入活期存款；未知类型回退到其他资产
+    // 旧数据 / 旧备份里的 deposit（原「存款 / 稳健」）归入活期存款；旧自定义类型映射回模板；未知类型回退到其他资产
     const rawCategory =
       item.category === 'deposit' ? 'demandDeposit' : asString(item.category).trim();
-    const category = allowedCategories.has(rawCategory) ? rawCategory : 'other';
-    const template = getAssetTypeTemplate(assetTypes, category);
+    const category: AssetCategory = (ASSET_CATEGORY_ORDER as readonly string[]).includes(rawCategory)
+      ? (rawCategory as AssetCategory)
+      : (legacyAssetTypeTemplates.get(rawCategory) ?? 'other');
     const rawMaturityDate = asString(item.maturityDate).trim();
     // 旧数据 / 旧备份没有到期日字段：默认 9999-12-31（活期等无到期日产品）
     const maturityDate = isValidDateKey(rawMaturityDate) ? rawMaturityDate : DEFAULT_MATURITY_DATE;
@@ -197,10 +177,14 @@ export function parseAppData(raw: unknown): AppData {
       id: uniqueId(item.id, 'asset', index, assetIds),
       name,
       category,
-      // 旧数据 / 旧备份没有 nature 字段：按类型模板取默认值（房产车辆默认固定资产）
-      nature: asEnum(item.nature, ASSET_NATURES, defaultAssetNature(template)),
+      // 旧数据 / 旧备份没有 nature 字段：房产车辆默认固定资产，其余默认非固定资产
+      nature: asEnum(item.nature, ASSET_NATURES, defaultAssetNature(category)),
       institution: asString(item.institution).trim() || '未注明机构',
-      balance: Math.max(0, roundMoney(asNumber(item.balance, 0))),
+      // 银行卡只记录卡片本身，不记录卡内余额；旧数据里的银行卡余额一并归零
+      balance:
+        category === 'bank'
+          ? 0
+          : Math.max(0, roundMoney(asNumber(item.balance, 0))),
       maturityDate,
       maturityInterest: Math.max(0, roundMoney(asNumber(item.maturityInterest, 0))),
       cardLast4: asString(item.cardLast4).trim().slice(0, 4),
@@ -208,6 +192,11 @@ export function parseAppData(raw: unknown): AppData {
       startDate: validOptionalDateKey(item.startDate),
       costBasis: Math.max(0, roundMoney(asNumber(item.costBasis, 0))),
       purchaseDate: validOptionalDateKey(item.purchaseDate),
+      policyNumber: asString(item.policyNumber).trim(),
+      insuranceType: asString(item.insuranceType).trim(),
+      coverageAmount: Math.max(0, roundMoney(asNumber(item.coverageAmount, 0))),
+      annualPremium: Math.max(0, roundMoney(asNumber(item.annualPremium, 0))),
+      premiumPeriod: asString(item.premiumPeriod).trim(),
       note: asString(item.note),
       createdAt,
       updatedAt: asString(item.updatedAt, createdAt) || fallbackTime,
@@ -292,8 +281,7 @@ export function parseAppData(raw: unknown): AppData {
     liabilities: parsedLiabilities,
     plans: parsedPlans,
     records: parsedRecords,
-    assetTypes,
-    institutions: parseInstitutions(raw.institutions, assetTypes),
+    institutions: parseInstitutions(raw.institutions),
     settings: parseSettings(raw.settings),
   };
 }

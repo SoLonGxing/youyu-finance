@@ -1,4 +1,4 @@
-import type { BuiltinAssetCategory } from '../types';
+import type { AssetCategory } from '../types';
 
 export type AssetFieldKey =
   | 'cardLast4'
@@ -7,7 +7,12 @@ export type AssetFieldKey =
   | 'costBasis'
   | 'purchaseDate'
   | 'maturityDate'
-  | 'maturityInterest';
+  | 'maturityInterest'
+  | 'policyNumber'
+  | 'insuranceType'
+  | 'coverageAmount'
+  | 'annualPremium'
+  | 'premiumPeriod';
 
 export interface AssetCategoryFormConfig {
   namePlaceholder: string;
@@ -19,7 +24,7 @@ export interface AssetCategoryFormConfig {
   labels: Partial<Record<AssetFieldKey, string>>;
 }
 
-export const ASSET_CATEGORY_FORM_CONFIG: Record<BuiltinAssetCategory, AssetCategoryFormConfig> = {
+export const ASSET_CATEGORY_FORM_CONFIG: Record<AssetCategory, AssetCategoryFormConfig> = {
   cash: {
     namePlaceholder: '例如：现金零钱、备用金',
     institutionLabel: '存放位置',
@@ -84,6 +89,33 @@ export const ASSET_CATEGORY_FORM_CONFIG: Record<BuiltinAssetCategory, AssetCateg
       maturityInterest: '到期收益 / 利息',
     },
   },
+  insurance: {
+    namePlaceholder: '例如：平安福重疾险、百万医疗险',
+    institutionLabel: '保险公司',
+    institutionPlaceholder: '例如：中国平安、中国人寿',
+    balanceLabel: '保单现金价值',
+    balanceHint: '填写当前退保可拿回的现金价值（或账户价值），计入总资产；不确定可填 0。',
+    fields: [
+      'insuranceType',
+      'policyNumber',
+      'coverageAmount',
+      'annualPremium',
+      'premiumPeriod',
+      'startDate',
+      'maturityDate',
+      'costBasis',
+    ],
+    labels: {
+      insuranceType: '险种类型',
+      policyNumber: '保单号',
+      coverageAmount: '保额',
+      annualPremium: '年缴保费',
+      premiumPeriod: '缴费期间',
+      startDate: '生效日期',
+      maturityDate: '保障到期日',
+      costBasis: '已交保费',
+    },
+  },
   property: {
     namePlaceholder: '例如：自住房产、家用车',
     institutionLabel: '归属 / 机构',
@@ -113,14 +145,14 @@ export const ASSET_CATEGORY_FORM_CONFIG: Record<BuiltinAssetCategory, AssetCateg
   },
 };
 
-export function assetCategorySupports(template: BuiltinAssetCategory, field: AssetFieldKey): boolean {
-  return ASSET_CATEGORY_FORM_CONFIG[template].fields.includes(field);
+export function assetCategorySupports(category: AssetCategory, field: AssetFieldKey): boolean {
+  return ASSET_CATEGORY_FORM_CONFIG[category].fields.includes(field);
 }
 
 export function assetFieldLabel(
-  template: BuiltinAssetCategory,
+  category: AssetCategory,
   field: AssetFieldKey,
   fallback: string,
 ): string {
-  return ASSET_CATEGORY_FORM_CONFIG[template].labels[field] ?? fallback;
+  return ASSET_CATEGORY_FORM_CONFIG[category].labels[field] ?? fallback;
 }

@@ -8,15 +8,15 @@ import {
   EyeOff,
   Sparkles,
 } from 'lucide-react';
-import type { AssetCategory, BuiltinAssetCategory, PlanKind } from '../types';
+import type { AssetCategory, PlanKind } from '../types';
 import { useApp } from '../context/AppContext';
 import {
+  ASSET_CATEGORIES,
+  ASSET_CATEGORY_ORDER,
   ASSET_NATURES,
   ASSET_NATURE_ORDER,
   CYCLE_LABELS,
   PLAN_KINDS,
-  getAssetCategoryMeta,
-  getAssetTypeTemplate,
 } from '../data/categories';
 import {
   daysUntil,
@@ -28,7 +28,7 @@ import { formatPercent, planMonthly, sumBy } from '../lib/money';
 import { getDueLevel } from '../lib/reminders';
 import { Amount, DueChip, EmptyState, IconTile } from '../components/ui';
 
-const LIQUID_TEMPLATES: BuiltinAssetCategory[] = ['cash', 'bank', 'ewallet'];
+const LIQUID_CATEGORIES: AssetCategory[] = ['cash', 'bank', 'ewallet'];
 const OUTFLOW_KINDS: PlanKind[] = ['expense', 'repayment', 'investment', 'other'];
 /** 「下一项待办」只显示 10 天内（含已逾期）的最近一项，更远的不再自动顶上来 */
 const NEXT_TODO_WINDOW_DAYS = 10;
@@ -108,9 +108,7 @@ export function Dashboard() {
   const totalLiabilities = sumBy(data.liabilities, (liability) => liability.balance);
   const netWorth = totalAssets - totalLiabilities;
   const liquidAssets = sumBy(
-    data.assets.filter((asset) =>
-      LIQUID_TEMPLATES.includes(getAssetTypeTemplate(data.assetTypes, asset.category)),
-    ),
+    data.assets.filter((asset) => LIQUID_CATEGORIES.includes(asset.category)),
     (asset) => asset.balance,
   );
   const outflowPlans = data.plans.filter((plan) => PLAN_KINDS[plan.kind].direction === 'outflow');
@@ -149,16 +147,12 @@ export function Dashboard() {
       (nonFixedCategoryTotals.get(asset.category) ?? 0) + asset.balance,
     );
   });
-  const nonFixedSlices: CategorySlice[] = data.assetTypes
-    .map((type) => {
-      const meta = getAssetCategoryMeta(data.assetTypes, type.id);
-      return {
-        key: type.id,
-        name: meta.label,
-        value: nonFixedCategoryTotals.get(type.id) ?? 0,
-        color: meta.color,
-      };
-    })
+  const nonFixedSlices: CategorySlice[] = ASSET_CATEGORY_ORDER.map((category) => ({
+    key: category,
+    name: ASSET_CATEGORIES[category].label,
+    value: nonFixedCategoryTotals.get(category) ?? 0,
+    color: ASSET_CATEGORIES[category].color,
+  }))
     .filter((item) => item.value > 0)
     .sort((a, b) => b.value - a.value);
   const nonFixedSlicesTotal = sumBy(nonFixedSlices, (item) => item.value);

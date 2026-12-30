@@ -3,7 +3,6 @@ import type {
   AppData,
   AppSettings,
   AssetInput,
-  AssetTypeDef,
   ConfirmState,
   IncomeInput,
   InstitutionDictionary,
@@ -57,10 +56,8 @@ export interface AppContextValue {
 
   updateSettings: (patch: Partial<AppSettings>) => void;
   togglePrivacy: () => void;
-  /** 更新按资产类型维护的机构字典（设置页机构字典编辑使用） */
+  /** 更新按资产类别维护的机构字典（设置页机构字典编辑使用） */
   updateInstitutionDict: (next: InstitutionDictionary) => void;
-  /** 更新资产类型列表及其关联机构字典（设置页资产类型编辑使用） */
-  updateAssetTypes: (nextTypes: AssetTypeDef[], nextInstitutions: InstitutionDictionary) => void;
   /** 是否已开启本机应用锁（密码必填；锁配置不随备份导出 / 导入） */
   appLockEnabled: boolean;
   /** 应用锁是否已附加 Face ID 快捷解锁凭证（仅 iPhone / iPad） */

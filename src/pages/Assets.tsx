@@ -11,11 +11,10 @@ import {
 import type { AssetCategory, AssetNature } from '../types';
 import { useApp } from '../context/AppContext';
 import {
+  ASSET_CATEGORIES,
+  ASSET_CATEGORY_ORDER,
   ASSET_NATURES,
   ASSET_NATURE_ORDER,
-  getAssetCategoryMeta,
-  getAssetTypeLabel,
-  getAssetTypeTemplate,
 } from '../data/categories';
 import { assetCategorySupports, assetFieldLabel } from '../data/assetFields';
 import { formatSlashDate } from '../lib/date';
@@ -63,13 +62,13 @@ export function Assets() {
   const filteredTotal = sumBy(filteredAssets, (asset) => asset.balance);
   const hasFilter =
     natureFilter !== DEFAULT_NATURE || categoryFilter !== 'all' || activeInstitution !== 'all';
-  const visibleCategories = data.assetTypes.filter(
-    (type) => categoryCount(type.id) > 0 || categoryFilter === type.id,
+  const visibleCategories = ASSET_CATEGORY_ORDER.filter(
+    (key) => categoryCount(key) > 0 || categoryFilter === key,
   );
   /** 未选类别时下拉框显示占位文字「资金类别」，选项列表里用「全部」表示不筛选 */
   const CATEGORY_PLACEHOLDER = '资金类别';
   const categoryLabel =
-    categoryFilter === 'all' ? CATEGORY_PLACEHOLDER : getAssetTypeLabel(data.assetTypes, categoryFilter);
+    categoryFilter === 'all' ? CATEGORY_PLACEHOLDER : ASSET_CATEGORIES[categoryFilter].label;
 
   // 切换资产属性开关时，类别回到「全部」，避免保留另一层里不存在的类别
   const handleNatureFilter = (next: AssetNature) => {
@@ -147,9 +146,9 @@ export function Assets() {
                       {CATEGORY_PLACEHOLDER}
                     </option>
                     <option value="all">全部</option>
-                    {visibleCategories.map((type) => (
-                      <option key={type.id} value={type.id}>
-                        {getAssetTypeLabel(data.assetTypes, type.id)}
+                    {visibleCategories.map((key) => (
+                      <option key={key} value={key}>
+                        {ASSET_CATEGORIES[key].label}
                       </option>
                     ))}
                   </select>
@@ -223,8 +222,7 @@ export function Assets() {
           ) : (
             <div className="entity-grid">
               {filteredAssets.map((asset) => {
-                const meta = getAssetCategoryMeta(data.assetTypes, asset.category);
-                const template = getAssetTypeTemplate(data.assetTypes, asset.category);
+                const meta = ASSET_CATEGORIES[asset.category];
                 return (
                   <article
                     className="entity-card asset-card is-clickable"
@@ -242,9 +240,11 @@ export function Assets() {
                   >
                     <div className="asset-main-row">
                       <h3>{asset.name}</h3>
-                      <strong className="asset-amount">
-                        <Amount value={asset.balance} />
-                      </strong>
+                      {asset.category === 'bank' ? null : (
+                        <strong className="asset-amount">
+                          <Amount value={asset.balance} />
+                        </strong>
+                      )}
                     </div>
 
                     <div className="asset-meta-row">
@@ -256,25 +256,46 @@ export function Assets() {
                       <ChevronRight size={16} className="asset-go" aria-hidden="true" />
                     </div>
 
-                    {assetCategorySupports(template, 'maturityDate') ||
-                    assetCategorySupports(template, 'maturityInterest') ? (
+                    {asset.category === 'insurance' ? (
+                      asset.coverageAmount > 0 || asset.annualPremium > 0 ? (
+                        <div className="asset-sub-row">
+                          {asset.coverageAmount > 0 ? (
+                            <span className="asset-sub-item">
+                              {assetFieldLabel(asset.category, 'coverageAmount', '保额')}{' '}
+                              <strong>
+                                <Amount value={asset.coverageAmount} />
+                              </strong>
+                            </span>
+                          ) : null}
+                          {asset.annualPremium > 0 ? (
+                            <span className="asset-sub-item">
+                              {assetFieldLabel(asset.category, 'annualPremium', '年缴保费')}{' '}
+                              <strong>
+                                <Amount value={asset.annualPremium} />
+                              </strong>
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null
+                    ) : assetCategorySupports(asset.category, 'maturityDate') ||
+                    assetCategorySupports(asset.category, 'maturityInterest') ? (
                       <div className="asset-sub-row">
-                        {assetCategorySupports(template, 'maturityDate') ? (
+                        {assetCategorySupports(asset.category, 'maturityDate') ? (
                           <span className="asset-sub-item">
-                            {assetFieldLabel(template, 'maturityDate', '到期日')}{' '}
+                            {assetFieldLabel(asset.category, 'maturityDate', '到期日')}{' '}
                             <strong>{formatSlashDate(asset.maturityDate)}</strong>
                           </span>
                         ) : null}
-                        {assetCategorySupports(template, 'maturityInterest') ? (
+                        {assetCategorySupports(asset.category, 'maturityInterest') ? (
                           <span className="asset-sub-item">
-                            {assetFieldLabel(template, 'maturityInterest', '到期利息')}{' '}
+                            {assetFieldLabel(asset.category, 'maturityInterest', '到期利息')}{' '}
                             <strong>
                               <Amount value={asset.maturityInterest} />
                             </strong>
                           </span>
                         ) : null}
                       </div>
-                    ) : template === 'property' && (asset.costBasis > 0 || asset.purchaseDate) ? (
+                    ) : asset.category === 'property' && (asset.costBasis > 0 || asset.purchaseDate) ? (
                       <div className="asset-sub-row">
                         {asset.costBasis > 0 ? (
                           <span className="asset-sub-item">
@@ -290,16 +311,16 @@ export function Assets() {
                           </span>
                         ) : null}
                       </div>
-                    ) : template === 'bank' && asset.cardLast4 ? (
+                    ) : asset.category === 'bank' && asset.cardLast4 ? (
                       <div className="asset-sub-row">
                         <span className="asset-sub-item">
                           卡号尾号 <strong>{asset.cardLast4}</strong>
                         </span>
                       </div>
-                    ) : template === 'demandDeposit' && asset.annualRate > 0 ? (
+                    ) : asset.category === 'demandDeposit' && asset.annualRate > 0 ? (
                       <div className="asset-sub-row">
                         <span className="asset-sub-item">
-                          {assetFieldLabel(template, 'annualRate', '年利率')}{' '}
+                          {assetFieldLabel(asset.category, 'annualRate', '年利率')}{' '}
                           <strong>{asset.annualRate}%</strong>
                         </span>
                       </div>
