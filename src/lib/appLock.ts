@@ -3,7 +3,8 @@
  *
  * - 身份验证使用 WebAuthn 平台验证器：iPhone 上弹出系统 Face ID / Touch ID 验证；
  *   私钥由 iPhone 安全硬件 / iCloud 钥匙串保管，网页拿不到人脸数据。
- * - 备用 PIN 码 4–6 位数字，使用 PBKDF2-SHA256（150000 次迭代 + 随机盐）散列保存。
+ * - 解锁密码（4–6 位数字）是必须设置的；Face ID 是可选的快捷方式，
+ *   未开启或识别失败时都提示用密码解锁。密码使用 PBKDF2-SHA256（150000 次迭代 + 随机盐）散列保存。
  * - 配置只写入当前设备当前入口的 localStorage（APP_LOCK_STORAGE_KEY），
  *   不在 AppData 中，因此导出 JSON 备份不会包含锁设置；换手机导入备份后数据照常可用，
  *   新手机不会因为缺少通行密钥而被锁在门外，需要时在新手机重新开启即可。
@@ -20,11 +21,11 @@ const PIN_ITERATIONS = 150_000;
 
 export interface AppLockConfig {
   version: 1;
-  /** WebAuthn 凭证 id（base64url） */
+  /** WebAuthn 凭证 id（base64url）；未开启 Face ID 时为空字符串 */
   credentialId: string;
-  /** 平台验证器公钥（SPKI DER，base64url） */
+  /** 平台验证器公钥（SPKI DER，base64url）；未开启 Face ID 时为空字符串 */
   publicKey: string;
-  /** COSE 算法：-7 ES256 / -257 RS256 */
+  /** COSE 算法：-7 ES256 / -257 RS256；未开启 Face ID 时为 0 */
   alg: number;
   pinSalt: string;
   pinHash: string;
@@ -99,15 +100,18 @@ function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+/** 当前锁配置是否已开启 Face ID 凭证（密码锁可单独存在，Face ID 是可选的快捷方式） */
+export function hasFaceIdCredential(config: AppLockConfig | null | undefined): boolean {
+  return Boolean(config && config.credentialId && config.publicKey && config.alg !== 0);
+}
+
 function isConfig(value: unknown): value is AppLockConfig {
   if (!value || typeof value !== 'object') return false;
   const item = value as Record<string, unknown>;
   return (
     item.version === 1 &&
     typeof item.credentialId === 'string' &&
-    item.credentialId.length > 0 &&
     typeof item.publicKey === 'string' &&
-    item.publicKey.length > 0 &&
     typeof item.alg === 'number' &&
     typeof item.pinSalt === 'string' &&
     typeof item.pinHash === 'string' &&
@@ -184,9 +188,9 @@ export async function isPlatformAuthenticatorAvailable(): Promise<boolean> {
   }
 }
 
-export function validatePin(pin: string): string | null {
-  if (!new RegExp(`^\\d{${PIN_MIN_LENGTH},${PIN_MAX_LENGTH}}$`).test(pin)) {
-    return `PIN 码需为 ${PIN_MIN_LENGTH}–${PIN_MAX_LENGTH} 位数字`;
+export function validatePassword(password: string): string | null {
+  if (!new RegExp(`^\\d{${PIN_MIN_LENGTH},${PIN_MAX_LENGTH}}$`).test(password)) {
+    return `密码需为 ${PIN_MIN_LENGTH}–${PIN_MAX_LENGTH} 位数字`;
   }
   return null;
 }
@@ -220,7 +224,7 @@ export function appLockErrorMessage(error: unknown, action: 'create' | 'get'): s
   if (name === 'NotAllowedError') {
     return action === 'create'
       ? 'Face ID 验证已取消或超时，请重试'
-      : 'Face ID 验证未通过或已取消，可重试或使用 PIN 码';
+      : 'Face ID 识别失败或已取消，请用密码解锁';
   }
   if (name === 'InvalidStateError') {
     return '该设备上已录入过通行密钥，请稍后重试或先关闭再重新开启';
@@ -229,10 +233,10 @@ export function appLockErrorMessage(error: unknown, action: 'create' | 'get'): s
     return '当前网址不满足人脸识别要求（需要 HTTPS）';
   }
   if (name === 'NotSupportedError') {
-    return '当前设备或浏览器不支持人脸识别，请使用 PIN 码或升级系统后重试';
+    return '当前设备或浏览器不支持人脸识别，请用密码解锁';
   }
   if (error instanceof Error && error.message) return error.message;
-  return '人脸识别暂时不可用，请重试或使用 PIN 码';
+  return '人脸识别暂时不可用，请用密码解锁';
 }
 
 /** 注册本机人脸识别凭证（平台验证器），返回保存验证所需的公钥信息 */
@@ -283,18 +287,17 @@ export async function registerPlatformPasskey(): Promise<PasskeyData> {
   };
 }
 
-/** 开启应用锁：先注册 Face ID 凭证，再保存 PIN 散列与配置；不会写入 AppData / 备份 */
-export async function enableAppLock(pin: string): Promise<AppLockConfig> {
-  const pinProblem = validatePin(pin);
-  if (pinProblem) throw new Error(pinProblem);
-  const passkey = await registerPlatformPasskey();
+/** 开启密码锁：保存密码散列与配置（密码必须设置；Face ID 之后可单独开启）；不会写入 AppData / 备份 */
+export async function enablePasswordLock(password: string): Promise<AppLockConfig> {
+  const passwordProblem = validatePassword(password);
+  if (passwordProblem) throw new Error(passwordProblem);
   const salt = randomBytes(16);
-  const hash = await derivePin(pin, salt, PIN_ITERATIONS);
+  const hash = await derivePin(password, salt, PIN_ITERATIONS);
   const config: AppLockConfig = {
     version: 1,
-    credentialId: passkey.credentialId,
-    publicKey: passkey.publicKey,
-    alg: passkey.alg,
+    credentialId: '',
+    publicKey: '',
+    alg: 0,
     pinSalt: bytesToB64url(salt),
     pinHash: bytesToB64url(hash),
     pinIterations: PIN_ITERATIONS,
@@ -306,6 +309,27 @@ export async function enableAppLock(pin: string): Promise<AppLockConfig> {
   return config;
 }
 
+/** 在已开启的密码锁上附加 / 更新 Face ID 凭证（密码仍是必须的备用方式） */
+export function attachFaceIdCredential(config: AppLockConfig, passkey: PasskeyData): AppLockConfig {
+  const next: AppLockConfig = {
+    ...config,
+    credentialId: passkey.credentialId,
+    publicKey: passkey.publicKey,
+    alg: passkey.alg,
+    pinFailed: 0,
+    pinLockUntil: 0,
+  };
+  saveAppLock(next);
+  return next;
+}
+
+/** 关闭 Face ID 快捷解锁，保留密码锁 */
+export function removeFaceIdCredential(config: AppLockConfig): AppLockConfig {
+  const next: AppLockConfig = { ...config, credentialId: '', publicKey: '', alg: 0 };
+  saveAppLock(next);
+  return next;
+}
+
 export function resetPinFailures(config: AppLockConfig): AppLockConfig {
   if (config.pinFailed === 0 && config.pinLockUntil === 0) return config;
   const next: AppLockConfig = { ...config, pinFailed: 0, pinLockUntil: 0 };
@@ -313,16 +337,16 @@ export function resetPinFailures(config: AppLockConfig): AppLockConfig {
   return next;
 }
 
-/** 校验备用 PIN 码；连续输错 5 次冷却 30 秒 */
-export async function verifyPin(pin: string, config: AppLockConfig): Promise<PinVerifyResult> {
+/** 校验解锁密码；连续输错 5 次冷却 30 秒 */
+export async function verifyPassword(password: string, config: AppLockConfig): Promise<PinVerifyResult> {
   const now = Date.now();
   if (config.pinLockUntil > now) {
     const seconds = Math.max(1, Math.ceil((config.pinLockUntil - now) / 1000));
     return { ok: false, config, error: `尝试次数过多，请 ${seconds} 秒后再试` };
   }
-  const pinProblem = validatePin(pin);
-  if (pinProblem) return { ok: false, config, error: pinProblem };
-  const hash = await derivePin(pin, b64urlToBytes(config.pinSalt), config.pinIterations);
+  const passwordProblem = validatePassword(password);
+  if (passwordProblem) return { ok: false, config, error: passwordProblem };
+  const hash = await derivePin(password, b64urlToBytes(config.pinSalt), config.pinIterations);
   const expected = b64urlToBytes(config.pinHash);
   if (timingSafeEqual(hash, expected)) {
     const next = resetPinFailures(config);
@@ -333,10 +357,10 @@ export async function verifyPin(pin: string, config: AppLockConfig): Promise<Pin
   let error: string;
   if (failed >= PIN_MAX_ATTEMPTS) {
     next = { ...config, pinFailed: 0, pinLockUntil: now + PIN_COOLDOWN_MS };
-    error = `PIN 码连续输错 ${PIN_MAX_ATTEMPTS} 次，请 ${Math.ceil(PIN_COOLDOWN_MS / 1000)} 秒后再试`;
+    error = `密码连续输错 ${PIN_MAX_ATTEMPTS} 次，请 ${Math.ceil(PIN_COOLDOWN_MS / 1000)} 秒后再试`;
   } else {
     next = { ...config, pinFailed: failed };
-    error = `PIN 码不正确，还可以尝试 ${PIN_MAX_ATTEMPTS - failed} 次`;
+    error = `密码不正确，还可以尝试 ${PIN_MAX_ATTEMPTS - failed} 次`;
   }
   saveAppLock(next);
   return { ok: false, config: next, error };
@@ -453,12 +477,15 @@ async function verifyAssertion(
 
 /** 调起系统 Face ID 验证并校验签名 */
 export async function unlockWithFaceId(config: AppLockConfig): Promise<FaceIdVerifyResult> {
-  // 非 iPhone / iPad（电脑）不调用 Face ID，直接提示用备用 PIN 码
+  if (!hasFaceIdCredential(config)) {
+    return { ok: false, config, error: '未开启 Face ID，请用密码解锁' };
+  }
+  // 非 iPhone / iPad（电脑）不调用 Face ID，直接提示用密码解锁
   if (!isFaceIdEnvironment()) {
-    return { ok: false, config, error: '当前是电脑环境，不调用 Face ID，请使用备用 PIN 码解锁' };
+    return { ok: false, config, error: '当前是电脑环境，不调用 Face ID，请用密码解锁' };
   }
   if (!isAppLockSupported()) {
-    return { ok: false, config, error: '当前环境不支持人脸识别，请使用 PIN 码解锁' };
+    return { ok: false, config, error: '当前环境不支持人脸识别，请用密码解锁' };
   }
   const challenge = randomBytes(32);
   try {
@@ -477,11 +504,11 @@ export async function unlockWithFaceId(config: AppLockConfig): Promise<FaceIdVer
       },
     })) as PublicKeyCredential | null;
     if (!assertion) {
-      return { ok: false, config, error: 'Face ID 验证未完成，请重试或使用 PIN 码' };
+      return { ok: false, config, error: 'Face ID 识别失败，请用密码解锁' };
     }
     const valid = await verifyAssertion(assertion, challenge, config);
     if (!valid) {
-      return { ok: false, config, error: 'Face ID 验证未通过，请重试或使用 PIN 码' };
+      return { ok: false, config, error: 'Face ID 识别失败，请用密码解锁' };
     }
     return { ok: true, config: resetPinFailures(config) };
   } catch (error) {

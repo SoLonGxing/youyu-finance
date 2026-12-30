@@ -2,12 +2,19 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ScanFace, ShieldCheck } from 'lucide-react';
 import { LogoMark } from './Logo';
-import { PIN_MAX_LENGTH, isAppLockSupported, unlockWithFaceId, verifyPin } from '../lib/appLock';
+import {
+  PIN_MAX_LENGTH,
+  hasFaceIdCredential,
+  isAppLockSupported,
+  unlockWithFaceId,
+  verifyPassword,
+} from '../lib/appLock';
 import type { AppLockConfig } from '../lib/appLock';
 
 /**
  * 应用锁全屏界面：未解锁前只渲染这张卡片，不渲染主界面和任何金额数据。
- * 支持 Face ID（WebAuthn 平台验证器）与备用 PIN 码。
+ * 密码是必须的解锁方式；Face ID 是可选的快捷方式（仅 iPhone / iPad）。
+ * 未开启 Face ID 或识别失败时，直接提示用密码解锁。
  */
 export function AppLockScreen({
   config: initialConfig,
@@ -17,11 +24,12 @@ export function AppLockScreen({
   onUnlocked: (config: AppLockConfig) => void;
 }) {
   const [config, setConfig] = useState(initialConfig);
-  const faceIdAvailable = isAppLockSupported();
+  const faceIdAvailable = hasFaceIdCredential(config) && isAppLockSupported();
+  const faceIdConfiguredButUnavailable = hasFaceIdCredential(config) && !isAppLockSupported();
   const [faceBusy, setFaceBusy] = useState(false);
-  const [pinOpen, setPinOpen] = useState(!faceIdAvailable);
-  const [pin, setPin] = useState('');
-  const [pinBusy, setPinBusy] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(!faceIdAvailable);
+  const [password, setPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleFaceUnlock = async () => {
@@ -34,24 +42,27 @@ export function AppLockScreen({
       onUnlocked(result.config);
       return;
     }
-    setError(result.error ?? 'Face ID 验证未通过，请重试或使用 PIN 码');
+    // Face ID 识别失败 / 取消：提示并自动展开密码输入
+    setError(result.error ?? 'Face ID 识别失败，请用密码解锁');
+    setPasswordOpen(true);
+    setPassword('');
     setFaceBusy(false);
   };
 
-  const handlePinUnlock = async (event: FormEvent<HTMLFormElement>) => {
+  const handlePasswordUnlock = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pinBusy) return;
+    if (passwordBusy) return;
     setError(null);
-    setPinBusy(true);
-    const result = await verifyPin(pin, config);
+    setPasswordBusy(true);
+    const result = await verifyPassword(password, config);
     setConfig(result.config);
     if (result.ok) {
       onUnlocked(result.config);
       return;
     }
-    setError(result.error ?? 'PIN 码不正确');
-    setPin('');
-    setPinBusy(false);
+    setError(result.error ?? '密码不正确');
+    setPassword('');
+    setPasswordBusy(false);
   };
 
   return (
@@ -62,7 +73,9 @@ export function AppLockScreen({
         </div>
         <p className="app-lock-kicker">有余 · 个人理财小助手</p>
         <h1>应用已锁定</h1>
-        <p className="app-lock-desc">请先验证身份，再查看你的资产与计划</p>
+        <p className="app-lock-desc">
+          {faceIdAvailable ? '请验证身份，再查看你的资产与计划' : '请输入密码，再查看你的资产与计划'}
+        </p>
 
         {error ? (
           <p className="app-lock-error" role="alert">
@@ -71,27 +84,45 @@ export function AppLockScreen({
         ) : null}
 
         {faceIdAvailable ? (
-          <button
-            type="button"
-            className="btn btn-primary app-lock-face-btn"
-            onClick={() => {
-              void handleFaceUnlock();
-            }}
-            disabled={faceBusy || pinBusy}
-          >
-            <ScanFace size={19} />
-            {faceBusy ? '正在等待 Face ID…' : '使用 Face ID 解锁'}
-          </button>
-        ) : (
-          <p className="app-lock-unavailable">当前是电脑环境，不调用 Face ID，请使用备用 PIN 码解锁。</p>
-        )}
+          <>
+            <button
+              type="button"
+              className="btn btn-primary app-lock-face-btn"
+              onClick={() => {
+                void handleFaceUnlock();
+              }}
+              disabled={faceBusy || passwordBusy}
+            >
+              <ScanFace size={19} />
+              {faceBusy ? '正在等待 Face ID…' : '使用 Face ID 解锁'}
+            </button>
 
-        {pinOpen ? (
-          <form className="app-lock-pin-form" onSubmit={handlePinUnlock}>
-            <label htmlFor="app-lock-pin">备用 PIN 码</label>
+            {!passwordOpen ? (
+              <button
+                type="button"
+                className="link-btn app-lock-pin-toggle"
+                onClick={() => {
+                  setPasswordOpen(true);
+                  setError(null);
+                }}
+                disabled={faceBusy}
+              >
+                使用密码解锁
+              </button>
+            ) : null}
+          </>
+        ) : null}
+
+        {faceIdConfiguredButUnavailable ? (
+          <p className="app-lock-unavailable">当前设备不支持 Face ID 或处于电脑环境，不调用 Face ID，请用密码解锁。</p>
+        ) : null}
+
+        {passwordOpen ? (
+          <form className="app-lock-pin-form" onSubmit={handlePasswordUnlock}>
+            <label htmlFor="app-lock-password">解锁密码</label>
             <div className="app-lock-pin-row">
               <input
-                id="app-lock-pin"
+                id="app-lock-password"
                 className="input"
                 type="password"
                 inputMode="numeric"
@@ -99,36 +130,30 @@ export function AppLockScreen({
                 autoComplete="off"
                 maxLength={PIN_MAX_LENGTH}
                 placeholder="4–6 位数字"
-                value={pin}
-                onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, PIN_MAX_LENGTH))}
+                value={password}
+                onChange={(event) =>
+                  setPassword(event.target.value.replace(/\D/g, '').slice(0, PIN_MAX_LENGTH))
+                }
                 autoFocus
               />
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={pinBusy || faceBusy || pin.length < 4}
+                disabled={passwordBusy || faceBusy || password.length < 4}
               >
-                {pinBusy ? '验证中…' : '解锁'}
+                {passwordBusy ? '验证中…' : '解锁'}
               </button>
             </div>
           </form>
-        ) : faceIdAvailable ? (
-          <button
-            type="button"
-            className="link-btn app-lock-pin-toggle"
-            onClick={() => {
-              setPinOpen(true);
-              setError(null);
-            }}
-            disabled={faceBusy}
-          >
-            使用备用 PIN 码解锁
-          </button>
         ) : null}
 
         <p className="app-lock-note">
           <ShieldCheck size={14} />
-          <span>Face ID 由 iOS 系统验证，人脸数据不会离开你的手机；切到后台超过 1 分钟会自动重新上锁。</span>
+          <span>
+            {faceIdAvailable
+              ? 'Face ID 由 iOS 系统验证，人脸数据不会离开你的手机；识别失败或未开启时可用密码解锁；切到后台超过 1 分钟会自动重新上锁。'
+              : '密码只保存在本机，不会上传；切到后台超过 1 分钟或重新打开应用会自动上锁。'}
+          </span>
         </p>
       </div>
     </div>

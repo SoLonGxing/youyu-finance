@@ -25,7 +25,8 @@ import { planMonthly, sumBy } from '../lib/money';
 import { parseBackupText } from '../lib/storage';
 import { Amount, IconTile, Switch } from '../components/ui';
 import { AppLockModal } from '../components/AppLockModal';
-import { isFaceIdEnvironment } from '../lib/appLock';
+import type { AppLockModalMode } from '../components/AppLockModal';
+import { isFaceIdEnvironment, loadAppLock, removeFaceIdCredential } from '../lib/appLock';
 
 const MAX_BACKUP_SIZE = 2 * 1024 * 1024;
 
@@ -36,8 +37,10 @@ export function Settings() {
     updateSettings,
     togglePrivacy,
     appLockEnabled,
+    appLockFaceIdEnabled,
     appLockSupported,
     applyAppLockConfig,
+    updateAppLockConfig,
     lockNow,
     setBrowserNotify,
     testBrowserNotify,
@@ -51,7 +54,7 @@ export function Settings() {
   } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
-  const [appLockModal, setAppLockModal] = useState<'setup' | 'disable' | null>(null);
+  const [appLockModal, setAppLockModal] = useState<AppLockModalMode | null>(null);
 
   const settings = data.settings;
   const faceIdEnvironment = isFaceIdEnvironment();
@@ -319,41 +322,68 @@ export function Settings() {
             <div className="settings-card-head">
               <IconTile icon={ScanFace} color="#1F6B54" soft="#E6F0EB" />
               <div>
-                <h2>人脸识别解锁</h2>
-                <p>打开应用时用 Face ID 验证，防止他人翻看</p>
+                <h2>应用锁</h2>
+                <p>用密码锁定应用；iPhone / iPad 可加 Face ID</p>
               </div>
               <div className="settings-card-side">
                 <Switch
                   checked={appLockEnabled}
-                  disabled={!appLockEnabled && (!faceIdEnvironment || !appLockSupported)}
                   onChange={(next) => {
-                    if (next) {
-                      if (!faceIdEnvironment || !appLockSupported) {
-                        showToast('人脸识别解锁仅在 iPhone / iPad 上可用', 'error');
-                        return;
-                      }
-                      setAppLockModal('setup');
-                    } else {
-                      setAppLockModal('disable');
-                    }
+                    setAppLockModal(next ? 'password-setup' : 'disable');
                   }}
-                  label="人脸识别解锁"
+                  label="应用锁"
                 />
               </div>
             </div>
             <div className="settings-card-body">
               <p className="field-hint">
-                {!faceIdEnvironment
-                  ? '人脸识别解锁仅在 iPhone / iPad 上的 Safari 或主屏幕 App 中可用；当前是电脑环境，不会调用 Face ID。'
-                  : !appLockSupported
-                    ? '当前环境不支持人脸识别解锁：需要 HTTPS 访问并使用较新的 iOS / Safari。'
-                    : appLockEnabled
-                      ? '已开启：每次重新打开或刷新应用都需要 Face ID 解锁；切到后台超过 1 分钟再回来也会重新上锁。Face ID 不可用时可用备用 PIN 码解锁。'
-                      : '开启后每次打开应用都需要 Face ID 解锁，并设置 4–6 位备用 PIN 码。人脸数据只由 iOS 系统验证，不会离开手机。'}
+                {appLockEnabled
+                  ? '已开启：每次重新打开或刷新应用都需要解锁；未开启 Face ID 或识别失败时使用密码；切到后台超过 1 分钟回来也会重新上锁。'
+                  : '开启后每次打开应用需要输入 4–6 位数字密码；密码是必须的解锁方式，iPhone / iPad 还可以再开启 Face ID 快捷解锁。'}
               </p>
               <p className="field-hint app-lock-migration-hint">
-                人脸锁是本机设置，不写入 JSON 备份：换手机后导入备份，数据照常使用，新手机可按需重新开启。
+                应用锁是本机设置，不写入 JSON 备份：换手机后导入备份，数据照常使用，新手机可按需重新开启。
               </p>
+
+              <div className="app-lock-subrow">
+                <div className="setting-row-main">
+                  <strong>Face ID 解锁（可选）</strong>
+                  <p>
+                    {!faceIdEnvironment
+                      ? '仅在 iPhone / iPad 上可用；当前是电脑环境，不会调用 Face ID。'
+                      : !appLockSupported
+                        ? '当前环境不支持 Face ID（需要 HTTPS 与较新的 iOS / Safari）。'
+                        : !appLockEnabled
+                          ? '请先开启应用锁密码，再开启 Face ID 解锁。'
+                          : appLockFaceIdEnabled
+                            ? '已开启：打开应用优先使用 Face ID；识别失败或取消时会自动提示用密码解锁。'
+                            : '开启后优先使用 Face ID；未开启或识别失败时用密码解锁。'}
+                  </p>
+                </div>
+                <div className="setting-row-side">
+                  <Switch
+                    checked={appLockEnabled && appLockFaceIdEnabled}
+                    disabled={!faceIdEnvironment || !appLockSupported || !appLockEnabled}
+                    onChange={(next) => {
+                      if (next) {
+                        if (!appLockEnabled) {
+                          showToast('请先开启应用锁密码', 'info');
+                          return;
+                        }
+                        setAppLockModal('faceid-setup');
+                      } else {
+                        const current = loadAppLock();
+                        if (!current) return;
+                        const nextConfig = removeFaceIdCredential(current);
+                        updateAppLockConfig(nextConfig);
+                        showToast('已关闭 Face ID 解锁，继续使用密码解锁', 'info');
+                      }
+                    }}
+                    label="Face ID 解锁"
+                  />
+                </div>
+              </div>
+
               {appLockEnabled ? (
                 <div className="app-lock-actions">
                   <button type="button" className="btn btn-secondary btn-sm" onClick={lockNow}>
@@ -535,10 +565,15 @@ export function Settings() {
             applyAppLockConfig(config);
             setAppLockModal(null);
           }}
+          onFaceIdEnabled={(config) => {
+            updateAppLockConfig(config);
+            setAppLockModal(null);
+            showToast('Face ID 解锁已开启', 'success');
+          }}
           onDisabled={() => {
             applyAppLockConfig(null);
             setAppLockModal(null);
-            showToast('已关闭人脸识别解锁', 'info');
+            showToast('已关闭应用锁', 'info');
           }}
         />
       ) : null}

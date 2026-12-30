@@ -55,12 +55,16 @@ export interface AppContextValue {
 
   updateSettings: (patch: Partial<AppSettings>) => void;
   togglePrivacy: () => void;
-  /** 是否已开启本机人脸识别解锁（锁配置不随备份导出 / 导入） */
+  /** 是否已开启本机应用锁（密码必填；锁配置不随备份导出 / 导入） */
   appLockEnabled: boolean;
-  /** 当前环境是否支持 WebAuthn 平台验证器（HTTPS + 受支持浏览器） */
+  /** 应用锁是否已附加 Face ID 快捷解锁凭证（仅 iPhone / iPad） */
+  appLockFaceIdEnabled: boolean;
+  /** 当前环境是否支持 WebAuthn 平台验证器（仅 iPhone / iPad + HTTPS + 受支持浏览器） */
   appLockSupported: boolean;
-  /** 开启 / 关闭 / 刷新锁配置；传入 null 表示关闭 */
+  /** 开启 / 关闭 / 刷新锁配置；传入 null 表示关闭（启用时自动上锁） */
   applyAppLockConfig: (config: AppLockConfig | null) => void;
+  /** 仅更新锁配置（如开启 / 关闭 Face ID），不改变当前锁定状态 */
+  updateAppLockConfig: (config: AppLockConfig) => void;
   /** 立即上锁（设置页「立即锁定」使用） */
   lockNow: () => void;
   setBrowserNotify: (enabled: boolean) => Promise<void>;

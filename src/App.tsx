@@ -43,7 +43,7 @@ import {
 } from './lib/reminders';
 import type { NotifyPermission } from './lib/reminders';
 import { buildCalendarIcs } from './lib/ics';
-import { AUTO_LOCK_MS, isAppLockSupported, loadAppLock } from './lib/appLock';
+import { AUTO_LOCK_MS, hasFaceIdCredential, isAppLockSupported, loadAppLock } from './lib/appLock';
 import type { AppLockConfig } from './lib/appLock';
 import { PLAN_KINDS } from './data/categories';
 
@@ -154,6 +154,10 @@ export default function App() {
   const applyAppLockConfig = useCallback((config: AppLockConfig | null) => {
     setLockConfig(config);
     setLocked(Boolean(config));
+  }, []);
+
+  const updateAppLockConfig = useCallback((config: AppLockConfig) => {
+    setLockConfig(config);
   }, []);
 
   const lockNow = useCallback(() => {
@@ -673,8 +677,10 @@ export default function App() {
       updateSettings,
       togglePrivacy,
       appLockEnabled: Boolean(lockConfig),
+      appLockFaceIdEnabled: Boolean(lockConfig && hasFaceIdCredential(lockConfig)),
       appLockSupported,
       applyAppLockConfig,
+      updateAppLockConfig,
       lockNow,
       setBrowserNotify,
       testBrowserNotify,
@@ -718,6 +724,7 @@ export default function App() {
       lockConfig,
       appLockSupported,
       applyAppLockConfig,
+      updateAppLockConfig,
       lockNow,
       setBrowserNotify,
       testBrowserNotify,
