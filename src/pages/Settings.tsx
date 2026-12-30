@@ -11,6 +11,7 @@ import {
   Info,
   Lock,
   RotateCcw,
+  ScanFace,
   Send,
   ShieldCheck,
   Smartphone,
@@ -23,6 +24,8 @@ import { normalizeTime } from '../lib/date';
 import { planMonthly, sumBy } from '../lib/money';
 import { parseBackupText } from '../lib/storage';
 import { Amount, IconTile, Switch } from '../components/ui';
+import { AppLockModal } from '../components/AppLockModal';
+import { isFaceIdEnvironment } from '../lib/appLock';
 
 const MAX_BACKUP_SIZE = 2 * 1024 * 1024;
 
@@ -32,6 +35,10 @@ export function Settings() {
     permission,
     updateSettings,
     togglePrivacy,
+    appLockEnabled,
+    appLockSupported,
+    applyAppLockConfig,
+    lockNow,
     setBrowserNotify,
     testBrowserNotify,
     exportBackup,
@@ -44,8 +51,10 @@ export function Settings() {
   } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [appLockModal, setAppLockModal] = useState<'setup' | 'disable' | null>(null);
 
   const settings = data.settings;
+  const faceIdEnvironment = isFaceIdEnvironment();
   const notifyOn = settings.browserNotifyEnabled && permission === 'granted';
   const reminderTime = normalizeTime(settings.reminderTime);
 
@@ -306,6 +315,57 @@ export function Settings() {
         </div>
 
         <div className="settings-col">
+          <section className="card settings-card" id="app-lock-card">
+            <div className="settings-card-head">
+              <IconTile icon={ScanFace} color="#1F6B54" soft="#E6F0EB" />
+              <div>
+                <h2>人脸识别解锁</h2>
+                <p>打开应用时用 Face ID 验证，防止他人翻看</p>
+              </div>
+              <div className="settings-card-side">
+                <Switch
+                  checked={appLockEnabled}
+                  disabled={!appLockEnabled && (!faceIdEnvironment || !appLockSupported)}
+                  onChange={(next) => {
+                    if (next) {
+                      if (!faceIdEnvironment || !appLockSupported) {
+                        showToast('人脸识别解锁仅在 iPhone / iPad 上可用', 'error');
+                        return;
+                      }
+                      setAppLockModal('setup');
+                    } else {
+                      setAppLockModal('disable');
+                    }
+                  }}
+                  label="人脸识别解锁"
+                />
+              </div>
+            </div>
+            <div className="settings-card-body">
+              <p className="field-hint">
+                {!faceIdEnvironment
+                  ? '人脸识别解锁仅在 iPhone / iPad 上的 Safari 或主屏幕 App 中可用；当前是电脑环境，不会调用 Face ID。'
+                  : !appLockSupported
+                    ? '当前环境不支持人脸识别解锁：需要 HTTPS 访问并使用较新的 iOS / Safari。'
+                    : appLockEnabled
+                      ? '已开启：每次重新打开或刷新应用都需要 Face ID 解锁；切到后台超过 1 分钟再回来也会重新上锁。Face ID 不可用时可用备用 PIN 码解锁。'
+                      : '开启后每次打开应用都需要 Face ID 解锁，并设置 4–6 位备用 PIN 码。人脸数据只由 iOS 系统验证，不会离开手机。'}
+              </p>
+              <p className="field-hint app-lock-migration-hint">
+                人脸锁是本机设置，不写入 JSON 备份：换手机后导入备份，数据照常使用，新手机可按需重新开启。
+              </p>
+              {appLockEnabled ? (
+                <div className="app-lock-actions">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={lockNow}>
+                    <Lock size={14} />
+                    立即锁定
+                  </button>
+                  <span className="app-lock-hint">主屏幕 App 与 Safari 的锁设置各自独立</span>
+                </div>
+              ) : null}
+            </div>
+          </section>
+
           <section className="card settings-card">
             <div className="settings-card-head">
               <IconTile
@@ -466,6 +526,22 @@ export function Settings() {
           </section>
         </div>
       </div>
+
+      {appLockModal ? (
+        <AppLockModal
+          mode={appLockModal}
+          onClose={() => setAppLockModal(null)}
+          onEnabled={(config) => {
+            applyAppLockConfig(config);
+            setAppLockModal(null);
+          }}
+          onDisabled={() => {
+            applyAppLockConfig(null);
+            setAppLockModal(null);
+            showToast('已关闭人脸识别解锁', 'info');
+          }}
+        />
+      ) : null}
     </div>
   );
 }

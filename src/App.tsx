@@ -43,6 +43,8 @@ import {
 } from './lib/reminders';
 import type { NotifyPermission } from './lib/reminders';
 import { buildCalendarIcs } from './lib/ics';
+import { AUTO_LOCK_MS, isAppLockSupported, loadAppLock } from './lib/appLock';
+import type { AppLockConfig } from './lib/appLock';
 import { PLAN_KINDS } from './data/categories';
 
 import { Sidebar } from './components/Sidebar';
@@ -55,6 +57,7 @@ import { AssetFormModal } from './components/AssetFormModal';
 import { LiabilityFormModal } from './components/LiabilityFormModal';
 import { PlanFormModal } from './components/PlanFormModal';
 import { IncomeFormModal } from './components/IncomeFormModal';
+import { AppLockScreen } from './components/AppLockScreen';
 
 import { Dashboard } from './pages/Dashboard';
 import { Assets } from './pages/Assets';
@@ -102,6 +105,9 @@ export default function App() {
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [permission, setPermission] = useState<NotifyPermission>(() => getNotifyPermission());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [lockConfig, setLockConfig] = useState<AppLockConfig | null>(() => loadAppLock());
+  const [locked, setLocked] = useState<boolean>(() => loadAppLock() !== null);
+  const appLockSupported = isAppLockSupported();
 
   const showToast = useCallback((message: string, tone: ToastTone = 'success', action?: ToastAction) => {
     const id = uid('toast');
@@ -116,6 +122,51 @@ export default function App() {
   useEffect(() => {
     saveData(data);
   }, [data]);
+
+  // 人脸锁：切到后台超过 1 分钟，回到前台时自动重新上锁（页面重新加载时本身就会上锁）
+  useEffect(() => {
+    if (!lockConfig) return;
+    let hiddenAt: number | null = null;
+    const checkVisible = () => {
+      if (document.visibilityState === 'visible' && hiddenAt !== null) {
+        const elapsed = Date.now() - hiddenAt;
+        hiddenAt = null;
+        if (elapsed >= AUTO_LOCK_MS) setLocked(true);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else checkVisible();
+    };
+    const onPageHide = () => {
+      hiddenAt = Date.now();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', checkVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', checkVisible);
+    };
+  }, [lockConfig]);
+
+  const applyAppLockConfig = useCallback((config: AppLockConfig | null) => {
+    setLockConfig(config);
+    setLocked(Boolean(config));
+  }, []);
+
+  const lockNow = useCallback(() => {
+    const current = loadAppLock();
+    if (!current) return;
+    setLockConfig(current);
+    setLocked(true);
+  }, []);
+
+  const handleUnlocked = useCallback((config: AppLockConfig) => {
+    setLockConfig(config);
+    setLocked(false);
+  }, []);
 
   // 跨天检查：每分钟刷新一次日期，回到页面时也刷新
   useEffect(() => {
@@ -621,6 +672,10 @@ export default function App() {
       deleteRecord,
       updateSettings,
       togglePrivacy,
+      appLockEnabled: Boolean(lockConfig),
+      appLockSupported,
+      applyAppLockConfig,
+      lockNow,
       setBrowserNotify,
       testBrowserNotify,
       exportBackup,
@@ -660,6 +715,10 @@ export default function App() {
       deleteRecord,
       updateSettings,
       togglePrivacy,
+      lockConfig,
+      appLockSupported,
+      applyAppLockConfig,
+      lockNow,
       setBrowserNotify,
       testBrowserNotify,
       exportBackup,
@@ -731,6 +790,11 @@ export default function App() {
         );
     }
   };
+
+  // 锁屏时只渲染应用锁界面，不渲染主界面与任何金额数据
+  if (locked && lockConfig) {
+    return <AppLockScreen config={lockConfig} onUnlocked={handleUnlocked} />;
+  }
 
   return (
     <AppContext.Provider value={contextValue}>

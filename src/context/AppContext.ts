@@ -15,6 +15,7 @@ import type {
   ToastTone,
 } from '../types';
 import type { NotifyPermission } from '../lib/reminders';
+import type { AppLockConfig } from '../lib/appLock';
 
 export interface AppContextValue {
   data: AppData;
@@ -54,6 +55,14 @@ export interface AppContextValue {
 
   updateSettings: (patch: Partial<AppSettings>) => void;
   togglePrivacy: () => void;
+  /** 是否已开启本机人脸识别解锁（锁配置不随备份导出 / 导入） */
+  appLockEnabled: boolean;
+  /** 当前环境是否支持 WebAuthn 平台验证器（HTTPS + 受支持浏览器） */
+  appLockSupported: boolean;
+  /** 开启 / 关闭 / 刷新锁配置；传入 null 表示关闭 */
+  applyAppLockConfig: (config: AppLockConfig | null) => void;
+  /** 立即上锁（设置页「立即锁定」使用） */
+  lockNow: () => void;
   setBrowserNotify: (enabled: boolean) => Promise<void>;
   testBrowserNotify: () => Promise<void>;
 
