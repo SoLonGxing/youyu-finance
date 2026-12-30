@@ -5,3 +5,10 @@ dist/
 *.log
 .DS_Store
 Thumbs.db
+
+# 个人财务数据 / 备份文件（绝不提交、绝不部署到 GitHub Pages）
+*备份*.json
+有余*.json
+*[Bb]ackup*.json
+*.ics
+/data.json

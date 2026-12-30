@@ -19,12 +19,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check no personal data or backup files are tracked
+        run: |
+          bad=$(git ls-files | grep -Ei '(^|/)(.*备份.*|[Bb]ackup.*|有余.*)\.(json|ics)$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Personal data / backup files must not be committed to this repository:"
+            echo "$bad"
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Check dist has no data JSON or ICS files
+        run: |
+          bad=$(find dist -type f \( -iname '*.json' -o -iname '*.ics' \) -print)
+          if [ -n "$bad" ]; then
+            echo "::error::Unexpected data / backup files in deployment artifact:"
+            echo "$bad"
+            exit 1
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
