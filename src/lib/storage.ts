@@ -6,6 +6,7 @@ import type {
   AssetNature,
   Cycle,
   FlowRecord,
+  InstitutionDictionary,
   Liability,
   LiabilityCategory,
   Plan,
@@ -13,6 +14,7 @@ import type {
   RecordSource,
 } from '../types';
 import { createEmptyData, createSampleData, DEFAULT_SETTINGS } from '../data/sample';
+import { createDefaultInstitutions } from '../data/categories';
 import {
   addDaysKey,
   DEFAULT_MATURITY_DATE,
@@ -106,6 +108,32 @@ function parseSettings(raw: unknown): AppSettings {
   };
 }
 
+/** 解析机构字典：缺失类别使用默认机构；显式空数组表示用户删空了这个类别 */
+function parseInstitutions(raw: unknown): InstitutionDictionary {
+  const result = createDefaultInstitutions();
+  if (!isRecord(raw)) return result;
+  for (const category of ASSET_CATEGORIES) {
+    const value = raw[category];
+    if (!Array.isArray(value)) continue;
+    const names = value
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    result[category] = Array.from(new Set(names));
+  }
+  return result;
+}
+
+function validOptionalDateKey(value: unknown): string {
+  const raw = asString(value).trim();
+  return isValidDateKey(raw) ? raw : '';
+}
+
+function normalizeRate(value: unknown): number {
+  const rate = asNumber(value, 0);
+  return Math.max(0, Math.min(100, Math.round(rate * 10000) / 10000));
+}
+
 /** 解析并规范化任意来源的数据（localStorage 或导入的 JSON 备份）；格式不合法时抛出中文错误 */
 export function parseAppData(raw: unknown): AppData {
   if (!isRecord(raw)) {
@@ -143,6 +171,11 @@ export function parseAppData(raw: unknown): AppData {
       balance: Math.max(0, roundMoney(asNumber(item.balance, 0))),
       maturityDate,
       maturityInterest: Math.max(0, roundMoney(asNumber(item.maturityInterest, 0))),
+      cardLast4: asString(item.cardLast4).trim().slice(0, 4),
+      annualRate: normalizeRate(item.annualRate),
+      startDate: validOptionalDateKey(item.startDate),
+      costBasis: Math.max(0, roundMoney(asNumber(item.costBasis, 0))),
+      purchaseDate: validOptionalDateKey(item.purchaseDate),
       note: asString(item.note),
       createdAt,
       updatedAt: asString(item.updatedAt, createdAt) || fallbackTime,
@@ -227,6 +260,7 @@ export function parseAppData(raw: unknown): AppData {
     liabilities: parsedLiabilities,
     plans: parsedPlans,
     records: parsedRecords,
+    institutions: parseInstitutions(raw.institutions),
     settings: parseSettings(raw.settings),
   };
 }

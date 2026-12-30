@@ -4,14 +4,14 @@ import { Building2, Check, Wallet } from 'lucide-react';
 import type { Asset, AssetCategory, AssetNature } from '../types';
 import { useApp } from '../context/AppContext';
 import {
-  ALL_INSTITUTION_SUGGESTIONS,
   ASSET_CATEGORIES,
   ASSET_CATEGORY_ORDER,
   ASSET_NATURES,
   ASSET_NATURE_ORDER,
   defaultAssetNature,
-  INSTITUTION_SUGGESTIONS,
 } from '../data/categories';
+import { ASSET_CATEGORY_FORM_CONFIG } from '../data/assetFields';
+import type { AssetFieldKey } from '../data/assetFields';
 import { DEFAULT_MATURITY_DATE, isValidDateKey } from '../lib/date';
 import { parseAmount } from '../lib/money';
 import { Modal } from './Modal';
@@ -21,12 +21,26 @@ interface FormErrors {
   name?: string;
   institution?: string;
   balance?: string;
+  cardLast4?: string;
+  annualRate?: string;
+  startDate?: string;
+  costBasis?: string;
+  purchaseDate?: string;
   maturityDate?: string;
   maturityInterest?: string;
 }
 
+function parseRateInput(input: string): number | null {
+  const cleaned = input.replace(/[,，\s%％]/g, '');
+  if (!cleaned) return null;
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) return null;
+  const value = Number(cleaned);
+  if (!Number.isFinite(value)) return null;
+  return Math.round(value * 10000) / 10000;
+}
+
 export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () => void }) {
-  const { saveAsset } = useApp();
+  const { data, today, saveAsset } = useApp();
   const isEdit = Boolean(asset);
 
   const [name, setName] = useState(asset?.name ?? '');
@@ -38,19 +52,40 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
   const [natureTouched, setNatureTouched] = useState(false);
   const [institution, setInstitution] = useState(asset?.institution ?? '');
   const [balance, setBalance] = useState(asset ? String(asset.balance) : '');
-  const [maturityDate, setMaturityDate] = useState(asset?.maturityDate ?? DEFAULT_MATURITY_DATE);
+  const [maturityDate, setMaturityDate] = useState(asset?.maturityDate ?? today);
   const [maturityInterest, setMaturityInterest] = useState(
     asset && asset.maturityInterest > 0 ? String(asset.maturityInterest) : '',
   );
+  const [cardLast4, setCardLast4] = useState(asset?.cardLast4 ?? '');
+  const [annualRate, setAnnualRate] = useState(
+    asset && asset.annualRate > 0 ? String(asset.annualRate) : '',
+  );
+  const [startDate, setStartDate] = useState(asset?.startDate || today);
+  const [costBasis, setCostBasis] = useState(
+    asset && asset.costBasis > 0 ? String(asset.costBasis) : '',
+  );
+  const [purchaseDate, setPurchaseDate] = useState(asset?.purchaseDate ?? '');
   const [note, setNote] = useState(asset?.note ?? '');
   const [errors, setErrors] = useState<FormErrors>({});
 
-  const suggestions = INSTITUTION_SUGGESTIONS[category];
+  const config = ASSET_CATEGORY_FORM_CONFIG[category];
+  const hasField = (field: AssetFieldKey) => config.fields.includes(field);
+  const labelFor = (field: AssetFieldKey, fallback: string) => config.labels[field] ?? fallback;
+
+  const dictionary = data.institutions;
+  const suggestions = dictionary[category] ?? [];
+  const allInstitutions = Array.from(
+    new Set([
+      ...Object.values(dictionary).flat(),
+      ...data.assets.map((item) => item.institution),
+    ]),
+  ).filter(Boolean);
   const natureMeta = ASSET_NATURES[nature];
 
   const handleSelectCategory = (key: AssetCategory) => {
     setCategory(key);
     if (!natureTouched) setNature(defaultAssetNature(key));
+    setErrors({});
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -59,24 +94,53 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
     const trimmedName = name.trim();
     const trimmedInstitution = institution.trim();
     const parsedBalance = parseAmount(balance);
-    const nextMaturityDate = maturityDate.trim() || DEFAULT_MATURITY_DATE;
+    const nextMaturityDate = maturityDate.trim() || today;
     const trimmedInterest = maturityInterest.trim();
     const parsedInterest = trimmedInterest === '' ? 0 : parseAmount(trimmedInterest);
+    const trimmedCardLast4 = cardLast4.trim();
+    const trimmedRate = annualRate.trim();
+    const parsedRate = trimmedRate === '' ? 0 : parseRateInput(trimmedRate);
+    const trimmedStartDate = startDate.trim();
+    const trimmedCostBasis = costBasis.trim();
+    const parsedCostBasis = trimmedCostBasis === '' ? 0 : parseAmount(trimmedCostBasis);
+    const trimmedPurchaseDate = purchaseDate.trim();
 
     if (!trimmedName) nextErrors.name = '请填写资产名称';
-    if (!trimmedInstitution) nextErrors.institution = '请填写所属银行、理财公司或其他机构';
+    if (!trimmedInstitution) nextErrors.institution = `请填写${config.institutionLabel}`;
     if (parsedBalance === null || parsedBalance < 0) {
       nextErrors.balance = '请输入不小于 0 的正确金额';
     }
     if (!isValidDateKey(nextMaturityDate)) {
-      nextErrors.maturityDate = '请选择正确的到期日（无到期日保持默认 9999-12-31）';
+      nextErrors.maturityDate = `请选择正确的${labelFor('maturityDate', '到期日')}`;
     }
-    if (parsedInterest === null || parsedInterest < 0) {
+    if (hasField('maturityInterest') && (parsedInterest === null || parsedInterest < 0)) {
       nextErrors.maturityInterest = '请输入不小于 0 的正确利息金额';
+    }
+    if (hasField('cardLast4') && trimmedCardLast4 && !/^\d{4}$/.test(trimmedCardLast4)) {
+      nextErrors.cardLast4 = '请输入 4 位数字卡号尾号';
+    }
+    if (hasField('annualRate') && (parsedRate === null || parsedRate < 0 || parsedRate > 100)) {
+      nextErrors.annualRate = `请输入 0–100 之间的${labelFor('annualRate', '年利率')}`;
+    }
+    if (hasField('startDate') && !isValidDateKey(trimmedStartDate)) {
+      nextErrors.startDate = `请选择正确的${labelFor('startDate', '起息日')}`;
+    }
+    if (hasField('costBasis') && (parsedCostBasis === null || parsedCostBasis < 0)) {
+      nextErrors.costBasis = '请输入不小于 0 的正确金额';
+    }
+    if (hasField('purchaseDate') && trimmedPurchaseDate && !isValidDateKey(trimmedPurchaseDate)) {
+      nextErrors.purchaseDate = `请选择正确的${labelFor('purchaseDate', '购入日期')}`;
     }
 
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0 || parsedBalance === null || parsedInterest === null) return;
+    if (
+      Object.keys(nextErrors).length > 0 ||
+      parsedBalance === null ||
+      parsedInterest === null ||
+      parsedCostBasis === null
+    ) {
+      return;
+    }
 
     saveAsset(
       {
@@ -86,7 +150,12 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
         institution: trimmedInstitution,
         balance: parsedBalance,
         maturityDate: nextMaturityDate,
-        maturityInterest: parsedInterest,
+        maturityInterest: hasField('maturityInterest') ? parsedInterest : 0,
+        cardLast4: hasField('cardLast4') ? trimmedCardLast4 : '',
+        annualRate: hasField('annualRate') && parsedRate !== null ? parsedRate : 0,
+        startDate: hasField('startDate') ? trimmedStartDate : '',
+        costBasis: hasField('costBasis') && parsedCostBasis !== null ? parsedCostBasis : 0,
+        purchaseDate: hasField('purchaseDate') ? trimmedPurchaseDate : '',
         note: note.trim(),
       },
       asset?.id,
@@ -94,10 +163,215 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
     onClose();
   };
 
+  const cardLast4Field = (
+    <div className="field">
+      <label className="field-label" htmlFor="asset-card-last4">
+        {labelFor('cardLast4', '卡号尾号')}
+        <span className="field-optional">选填</span>
+      </label>
+      <input
+        id="asset-card-last4"
+        className={`input ${errors.cardLast4 ? 'has-error' : ''}`}
+        value={cardLast4}
+        onChange={(event) => {
+          setCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4));
+          if (errors.cardLast4) setErrors((prev) => ({ ...prev, cardLast4: undefined }));
+        }}
+        inputMode="numeric"
+        maxLength={4}
+        placeholder="4 位数字"
+        autoComplete="off"
+      />
+      {errors.cardLast4 ? (
+        <p className="field-error">{errors.cardLast4}</p>
+      ) : (
+        <p className="field-hint">选填，卡号后四位，方便区分多张卡。</p>
+      )}
+    </div>
+  );
+
+  const annualRateField = (
+    <div className="field">
+      <label className="field-label" htmlFor="asset-annual-rate">
+        {labelFor('annualRate', '年利率')}
+        <span className="field-optional">选填</span>
+      </label>
+      <div className="input-affix">
+        <input
+          id="asset-annual-rate"
+          className={`input ${errors.annualRate ? 'has-error' : ''}`}
+          value={annualRate}
+          onChange={(event) => {
+            setAnnualRate(event.target.value);
+            if (errors.annualRate) setErrors((prev) => ({ ...prev, annualRate: undefined }));
+          }}
+          inputMode="decimal"
+          placeholder="例如 2.35"
+          autoComplete="off"
+        />
+        <span className="affix-suffix">%</span>
+      </div>
+      {errors.annualRate ? (
+        <p className="field-error">{errors.annualRate}</p>
+      ) : (
+        <p className="field-hint">填写百分比数字，例如 2.35 表示 2.35%。</p>
+      )}
+    </div>
+  );
+
+  const startDateField = (
+    <div className="field">
+      <label className="field-label" htmlFor="asset-start-date">
+        {labelFor('startDate', '起息日')}
+      </label>
+      <input
+        id="asset-start-date"
+        type="date"
+        className={`input ${errors.startDate ? 'has-error' : ''}`}
+        value={startDate}
+        onChange={(event) => {
+          setStartDate(event.target.value);
+          if (errors.startDate) setErrors((prev) => ({ ...prev, startDate: undefined }));
+        }}
+        autoComplete="off"
+      />
+      {errors.startDate ? (
+        <p className="field-error">{errors.startDate}</p>
+      ) : (
+        <p className="field-hint">起息日默认今天，可修改。</p>
+      )}
+    </div>
+  );
+
+  const costBasisField = (
+    <div className="field">
+      <label className="field-label" htmlFor="asset-cost-basis">
+        {labelFor('costBasis', '投入本金')}
+        <span className="field-optional">选填</span>
+      </label>
+      <div className="input-affix">
+        <span>¥</span>
+        <input
+          id="asset-cost-basis"
+          className={`input ${errors.costBasis ? 'has-error' : ''}`}
+          value={costBasis}
+          onChange={(event) => {
+            setCostBasis(event.target.value);
+            if (errors.costBasis) setErrors((prev) => ({ ...prev, costBasis: undefined }));
+          }}
+          inputMode="decimal"
+          placeholder="0.00"
+          autoComplete="off"
+        />
+      </div>
+      {errors.costBasis ? (
+        <p className="field-error">{errors.costBasis}</p>
+      ) : (
+        <p className="field-hint">选填，用于记录投入本金或购入成本。</p>
+      )}
+    </div>
+  );
+
+  const purchaseDateField = (
+    <div className="field">
+      <label className="field-label" htmlFor="asset-purchase-date">
+        {labelFor('purchaseDate', '购入日期')}
+        <span className="field-optional">选填</span>
+      </label>
+      <input
+        id="asset-purchase-date"
+        type="date"
+        className={`input ${errors.purchaseDate ? 'has-error' : ''}`}
+        value={purchaseDate}
+        onChange={(event) => {
+          setPurchaseDate(event.target.value);
+          if (errors.purchaseDate) setErrors((prev) => ({ ...prev, purchaseDate: undefined }));
+        }}
+        autoComplete="off"
+      />
+      {errors.purchaseDate ? (
+        <p className="field-error">{errors.purchaseDate}</p>
+      ) : (
+        <p className="field-hint">选填，方便之后计算持有时间和收益。</p>
+      )}
+    </div>
+  );
+
+  const maturityDateField = (
+    <div className="field">
+      <label className="field-label" htmlFor="asset-maturity-date">
+        {labelFor('maturityDate', '到期日')}
+      </label>
+      <input
+        id="asset-maturity-date"
+        type="date"
+        className={`input ${errors.maturityDate ? 'has-error' : ''}`}
+        value={maturityDate}
+        onChange={(event) => {
+          setMaturityDate(event.target.value);
+          if (errors.maturityDate) {
+            setErrors((prev) => ({ ...prev, maturityDate: undefined }));
+          }
+        }}
+        autoComplete="off"
+      />
+      {errors.maturityDate ? (
+        <p className="field-error">{errors.maturityDate}</p>
+      ) : (
+        <p className="field-hint">默认今天，可修改；没有固定期限可点下方「无到期日」。</p>
+      )}
+      <div className="suggest-chips">
+        <button
+          type="button"
+          className={`chip chip-sm ${maturityDate === DEFAULT_MATURITY_DATE ? 'active' : ''}`}
+          onClick={() => {
+            setMaturityDate(DEFAULT_MATURITY_DATE);
+            if (errors.maturityDate) {
+              setErrors((prev) => ({ ...prev, maturityDate: undefined }));
+            }
+          }}
+        >
+          无到期日（9999/12/31）
+        </button>
+      </div>
+    </div>
+  );
+
+  const maturityInterestField = (
+    <div className="field">
+      <label className="field-label" htmlFor="asset-maturity-interest">
+        {labelFor('maturityInterest', '到期利息')}
+        <span className="field-optional">选填</span>
+      </label>
+      <div className="input-affix">
+        <span>¥</span>
+        <input
+          id="asset-maturity-interest"
+          className={`input ${errors.maturityInterest ? 'has-error' : ''}`}
+          value={maturityInterest}
+          onChange={(event) => {
+            setMaturityInterest(event.target.value);
+            if (errors.maturityInterest) {
+              setErrors((prev) => ({ ...prev, maturityInterest: undefined }));
+            }
+          }}
+          inputMode="decimal"
+          placeholder="0.00"
+          autoComplete="off"
+        />
+      </div>
+      {errors.maturityInterest ? (
+        <p className="field-error">{errors.maturityInterest}</p>
+      ) : (
+        <p className="field-hint">到期时预计能拿到的利息 / 收益，没有可留空（按 0 显示）。</p>
+      )}
+    </div>
+  );
+
   return (
     <Modal
       title={isEdit ? '编辑资产' : '添加资产'}
-      subtitle="按账户余额记录，并对应到具体的银行或理财机构"
+      subtitle="根据资产类别填写对应信息，并对应到具体的银行或理财机构"
       icon={<Wallet size={20} />}
       onClose={onClose}
     >
@@ -115,7 +389,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
                 setName(event.target.value);
                 if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
               }}
-              placeholder="例如：招商银行储蓄卡、朝朝宝"
+              placeholder={config.namePlaceholder}
               maxLength={30}
               autoFocus
               autoComplete="off"
@@ -146,6 +420,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
                 );
               })}
             </div>
+            <p className="field-hint">不同资产类别需要填写的字段不同，选择后会显示对应的填写项。</p>
           </div>
 
           <div className="field">
@@ -181,7 +456,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
 
           <div className="field">
             <label className="field-label" htmlFor="asset-institution">
-              所属机构
+              {config.institutionLabel}
               <span className="field-required">必填</span>
               <span className="field-label-hint">用于按机构筛选</span>
             </label>
@@ -195,14 +470,14 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
                   setInstitution(event.target.value);
                   if (errors.institution) setErrors((prev) => ({ ...prev, institution: undefined }));
                 }}
-                placeholder={suggestions.length > 0 ? '选择下方常见机构，或直接输入' : '直接输入所属机构'}
+                placeholder={config.institutionPlaceholder}
                 maxLength={30}
                 list="institution-options"
                 autoComplete="off"
               />
             </div>
             <datalist id="institution-options">
-              {ALL_INSTITUTION_SUGGESTIONS.map((item) => (
+              {allInstitutions.map((item) => (
                 <option key={item} value={item} />
               ))}
             </datalist>
@@ -229,12 +504,16 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
                 })}
               </div>
             ) : null}
-            {errors.institution ? <p className="field-error">{errors.institution}</p> : null}
+            {errors.institution ? (
+              <p className="field-error">{errors.institution}</p>
+            ) : (
+              <p className="field-hint">可在「设置 → 机构字典」中维护常用机构。</p>
+            )}
           </div>
 
           <div className="field">
             <label className="field-label" htmlFor="asset-balance">
-              当前余额
+              {config.balanceLabel}
             </label>
             <div className="input-affix">
               <span>¥</span>
@@ -254,78 +533,39 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
             {errors.balance ? (
               <p className="field-error">{errors.balance}</p>
             ) : (
-              <p className="field-hint">按你此刻看到的账户余额填写，之后可以随时更新。</p>
+              <p className="field-hint">{config.balanceHint}</p>
             )}
           </div>
 
-          <div className="form-grid two asset-term-grid">
-            <div className="field">
-              <label className="field-label" htmlFor="asset-maturity-date">
-                到期日
-              </label>
-              <input
-                id="asset-maturity-date"
-                type="date"
-                className={`input ${errors.maturityDate ? 'has-error' : ''}`}
-                value={maturityDate}
-                onChange={(event) => {
-                  setMaturityDate(event.target.value);
-                  if (errors.maturityDate) {
-                    setErrors((prev) => ({ ...prev, maturityDate: undefined }));
-                  }
-                }}
-                autoComplete="off"
-              />
-              {errors.maturityDate ? (
-                <p className="field-error">{errors.maturityDate}</p>
-              ) : (
-                <p className="field-hint">活期等没有到期日的产品保持默认 9999/12/31 即可。</p>
-              )}
-              <div className="suggest-chips">
-                <button
-                  type="button"
-                  className={`chip chip-sm ${maturityDate === DEFAULT_MATURITY_DATE ? 'active' : ''}`}
-                  onClick={() => {
-                    setMaturityDate(DEFAULT_MATURITY_DATE);
-                    if (errors.maturityDate) {
-                      setErrors((prev) => ({ ...prev, maturityDate: undefined }));
-                    }
-                  }}
-                >
-                  无到期日（9999/12/31）
-                </button>
-              </div>
-            </div>
+          {hasField('cardLast4') ? cardLast4Field : null}
 
-            <div className="field">
-              <label className="field-label" htmlFor="asset-maturity-interest">
-                到期利息
-                <span className="field-optional">选填</span>
-              </label>
-              <div className="input-affix">
-                <span>¥</span>
-                <input
-                  id="asset-maturity-interest"
-                  className={`input ${errors.maturityInterest ? 'has-error' : ''}`}
-                  value={maturityInterest}
-                  onChange={(event) => {
-                    setMaturityInterest(event.target.value);
-                    if (errors.maturityInterest) {
-                      setErrors((prev) => ({ ...prev, maturityInterest: undefined }));
-                    }
-                  }}
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  autoComplete="off"
-                />
-              </div>
-              {errors.maturityInterest ? (
-                <p className="field-error">{errors.maturityInterest}</p>
-              ) : (
-                <p className="field-hint">到期时预计能拿到的利息，没有可留空（按 0 显示）。</p>
-              )}
+          {hasField('annualRate') && hasField('startDate') ? (
+            <div className="form-grid two">
+              {annualRateField}
+              {startDateField}
             </div>
-          </div>
+          ) : hasField('annualRate') && hasField('costBasis') ? (
+            <div className="form-grid two">
+              {costBasisField}
+              {annualRateField}
+            </div>
+          ) : hasField('costBasis') && hasField('purchaseDate') ? (
+            <div className="form-grid two">
+              {costBasisField}
+              {purchaseDateField}
+            </div>
+          ) : hasField('annualRate') ? (
+            annualRateField
+          ) : hasField('costBasis') ? (
+            costBasisField
+          ) : null}
+
+          {hasField('maturityDate') || hasField('maturityInterest') ? (
+            <div className="form-grid two asset-term-grid">
+              {hasField('maturityDate') ? maturityDateField : null}
+              {hasField('maturityInterest') ? maturityInterestField : null}
+            </div>
+          ) : null}
 
           <div className="field field-last">
             <label className="field-label" htmlFor="asset-note">

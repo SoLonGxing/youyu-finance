@@ -1,15 +1,19 @@
 import { useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import {
   BellRing,
+  Building2,
   CalendarDays,
   Check,
+  ChevronDown,
   Download,
   Eye,
   EyeOff,
   HardDrive,
   Info,
   Lock,
+  Pencil,
+  Plus,
   RotateCcw,
   ScanFace,
   Send,
@@ -17,9 +21,16 @@ import {
   Smartphone,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
+import type { AssetCategory } from '../types';
 import { useApp } from '../context/AppContext';
-import { REMINDER_DEFAULT_OPTIONS } from '../data/categories';
+import {
+  ASSET_CATEGORIES,
+  ASSET_CATEGORY_ORDER,
+  createDefaultInstitutions,
+  REMINDER_DEFAULT_OPTIONS,
+} from '../data/categories';
 import { normalizeTime } from '../lib/date';
 import { planMonthly, sumBy } from '../lib/money';
 import { parseBackupText } from '../lib/storage';
@@ -36,6 +47,7 @@ export function Settings() {
     permission,
     updateSettings,
     togglePrivacy,
+    updateInstitutionDict,
     appLockEnabled,
     appLockFaceIdEnabled,
     appLockSupported,
@@ -55,8 +67,14 @@ export function Settings() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [appLockModal, setAppLockModal] = useState<AppLockModalMode | null>(null);
+  const [dictCategory, setDictCategory] = useState<AssetCategory>('bank');
+  const [newInstitution, setNewInstitution] = useState('');
+  const [editingInstitution, setEditingInstitution] = useState<string | null>(null);
+  const [editingInstitutionValue, setEditingInstitutionValue] = useState('');
 
   const settings = data.settings;
+  const dictCategoryMeta = ASSET_CATEGORIES[dictCategory];
+  const institutionList = data.institutions[dictCategory] ?? [];
   const faceIdEnvironment = isFaceIdEnvironment();
   const notifyOn = settings.browserNotifyEnabled && permission === 'granted';
   const reminderTime = normalizeTime(settings.reminderTime);
@@ -131,6 +149,93 @@ export function Settings() {
 
   const handleExportCalendar = () => {
     exportCalendar();
+  };
+
+  const handleSelectDictCategory = (next: AssetCategory) => {
+    setDictCategory(next);
+    setNewInstitution('');
+    setEditingInstitution(null);
+    setEditingInstitutionValue('');
+  };
+
+  const handleAddInstitution = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = newInstitution.trim();
+    if (!value) {
+      showToast('请输入机构名称', 'info');
+      return;
+    }
+    if (institutionList.includes(value)) {
+      showToast('这个机构已经在当前类别的字典里了', 'info');
+      return;
+    }
+    updateInstitutionDict({
+      ...data.institutions,
+      [dictCategory]: [...institutionList, value],
+    });
+    setNewInstitution('');
+    showToast('已添加到机构字典');
+  };
+
+  const handleStartEditInstitution = (name: string) => {
+    setEditingInstitution(name);
+    setEditingInstitutionValue(name);
+  };
+
+  const handleCancelEditInstitution = () => {
+    setEditingInstitution(null);
+    setEditingInstitutionValue('');
+  };
+
+  const handleRenameInstitution = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingInstitution) return;
+    const value = editingInstitutionValue.trim();
+    if (!value) {
+      showToast('请输入机构名称', 'info');
+      return;
+    }
+    if (value !== editingInstitution && institutionList.includes(value)) {
+      showToast('这个机构已经在当前类别的字典里了', 'info');
+      return;
+    }
+    updateInstitutionDict({
+      ...data.institutions,
+      [dictCategory]: institutionList.map((item) =>
+        item === editingInstitution ? value : item,
+      ),
+    });
+    setEditingInstitution(null);
+    setEditingInstitutionValue('');
+    showToast('机构名称已更新');
+  };
+
+  const handleDeleteInstitution = (name: string) => {
+    updateInstitutionDict({
+      ...data.institutions,
+      [dictCategory]: institutionList.filter((item) => item !== name),
+    });
+    if (editingInstitution === name) {
+      setEditingInstitution(null);
+      setEditingInstitutionValue('');
+    }
+    showToast('已从机构字典移除，已记录资产不受影响', 'info');
+  };
+
+  const handleResetInstitutionDict = () => {
+    requestConfirm({
+      title: '恢复默认机构字典？',
+      description: '所有类别下自定义的机构都会被默认机构列表替换；已记录的资产名称和机构不会改变。',
+      confirmLabel: '恢复默认',
+      tone: 'danger',
+      onConfirm: () => {
+        updateInstitutionDict(createDefaultInstitutions());
+        setNewInstitution('');
+        setEditingInstitution(null);
+        setEditingInstitutionValue('');
+        showToast('已恢复默认机构字典');
+      },
+    });
   };
 
   return (
@@ -505,6 +610,124 @@ export function Settings() {
                 }}
                 aria-label="选择 JSON 备份文件"
               />
+            </div>
+          </section>
+
+          <section className="card settings-card" id="institution-dict-card">
+            <div className="settings-card-head">
+              <IconTile icon={Building2} color="#B88327" soft="#FAF1DF" />
+              <div>
+                <h2>机构字典</h2>
+                <p>按资产类别维护常用机构，新增资产时可直接选择</p>
+              </div>
+            </div>
+            <div className="settings-card-body">
+              <div className="field">
+                <label className="field-label" htmlFor="institution-dict-category">
+                  资产类别
+                </label>
+                <div className="select-wrap">
+                  <select
+                    id="institution-dict-category"
+                    className="select"
+                    value={dictCategory}
+                    onChange={(event) =>
+                      handleSelectDictCategory(event.target.value as AssetCategory)
+                    }
+                  >
+                    {ASSET_CATEGORY_ORDER.map((key) => (
+                      <option key={key} value={key}>
+                        {ASSET_CATEGORIES[key].label}（{data.institutions[key]?.length ?? 0}）
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={15} className="select-chevron" />
+                </div>
+              </div>
+
+              <div
+                className="institution-dict-list"
+                aria-label={`${dictCategoryMeta.label}机构列表`}
+              >
+                {institutionList.length === 0 ? (
+                  <p className="field-hint">这个类别还没有常用机构，在下方添加。</p>
+                ) : (
+                  institutionList.map((item) => (
+                    <div className="institution-dict-row" key={item}>
+                      {editingInstitution === item ? (
+                        <form className="institution-dict-edit" onSubmit={handleRenameInstitution}>
+                          <input
+                            className="input"
+                            value={editingInstitutionValue}
+                            onChange={(event) => setEditingInstitutionValue(event.target.value)}
+                            maxLength={30}
+                            autoFocus
+                            aria-label={`重命名 ${item}`}
+                          />
+                          <button type="submit" className="btn btn-primary btn-sm">
+                            保存
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={handleCancelEditInstitution}
+                          >
+                            取消
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <span className="institution-dict-name">{item}</span>
+                          <div className="institution-dict-actions">
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-sm"
+                              aria-label={`重命名 ${item}`}
+                              onClick={() => handleStartEditInstitution(item)}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-sm danger"
+                              aria-label={`删除 ${item}`}
+                              onClick={() => handleDeleteInstitution(item)}
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form className="institution-dict-add" onSubmit={handleAddInstitution}>
+                <input
+                  className="input"
+                  value={newInstitution}
+                  onChange={(event) => setNewInstitution(event.target.value)}
+                  placeholder="输入机构名称，例如：招商银行"
+                  maxLength={30}
+                  aria-label="新机构名称"
+                />
+                <button type="submit" className="btn btn-secondary btn-sm">
+                  <Plus size={14} />
+                  添加
+                </button>
+              </form>
+              <p className="field-hint">
+                这里维护的机构会出现在对应类别「所属机构」的建议里；修改字典不会改动已记录资产里的机构名称。
+              </p>
+              <button
+                type="button"
+                className="link-btn institution-dict-reset"
+                onClick={handleResetInstitutionDict}
+              >
+                <RotateCcw size={14} />
+                恢复默认机构字典
+              </button>
             </div>
           </section>
 

@@ -16,6 +16,7 @@ import {
   ASSET_NATURES,
   ASSET_NATURE_ORDER,
 } from '../data/categories';
+import { assetCategorySupports, assetFieldLabel } from '../data/assetFields';
 import { formatSlashDate } from '../lib/date';
 import { sumBy } from '../lib/money';
 import { Amount, EmptyState } from '../components/ui';
@@ -253,17 +254,54 @@ export function Assets() {
                       <ChevronRight size={16} className="asset-go" aria-hidden="true" />
                     </div>
 
-                    <div className="asset-sub-row">
-                      <span className="asset-sub-item">
-                        到期日 <strong>{formatSlashDate(asset.maturityDate)}</strong>
-                      </span>
-                      <span className="asset-sub-item">
-                        到期利息{' '}
-                        <strong>
-                          <Amount value={asset.maturityInterest} />
-                        </strong>
-                      </span>
-                    </div>
+                    {assetCategorySupports(asset.category, 'maturityDate') ||
+                    assetCategorySupports(asset.category, 'maturityInterest') ? (
+                      <div className="asset-sub-row">
+                        {assetCategorySupports(asset.category, 'maturityDate') ? (
+                          <span className="asset-sub-item">
+                            {assetFieldLabel(asset.category, 'maturityDate', '到期日')}{' '}
+                            <strong>{formatSlashDate(asset.maturityDate)}</strong>
+                          </span>
+                        ) : null}
+                        {assetCategorySupports(asset.category, 'maturityInterest') ? (
+                          <span className="asset-sub-item">
+                            {assetFieldLabel(asset.category, 'maturityInterest', '到期利息')}{' '}
+                            <strong>
+                              <Amount value={asset.maturityInterest} />
+                            </strong>
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : asset.category === 'property' && (asset.costBasis > 0 || asset.purchaseDate) ? (
+                      <div className="asset-sub-row">
+                        {asset.costBasis > 0 ? (
+                          <span className="asset-sub-item">
+                            购入价格{' '}
+                            <strong>
+                              <Amount value={asset.costBasis} />
+                            </strong>
+                          </span>
+                        ) : null}
+                        {asset.purchaseDate ? (
+                          <span className="asset-sub-item">
+                            购入日期 <strong>{formatSlashDate(asset.purchaseDate)}</strong>
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : asset.category === 'bank' && asset.cardLast4 ? (
+                      <div className="asset-sub-row">
+                        <span className="asset-sub-item">
+                          卡号尾号 <strong>{asset.cardLast4}</strong>
+                        </span>
+                      </div>
+                    ) : asset.category === 'demandDeposit' && asset.annualRate > 0 ? (
+                      <div className="asset-sub-row">
+                        <span className="asset-sub-item">
+                          {assetFieldLabel(asset.category, 'annualRate', '年利率')}{' '}
+                          <strong>{asset.annualRate}%</strong>
+                        </span>
+                      </div>
+                    ) : null}
                   </article>
                 );
               })}

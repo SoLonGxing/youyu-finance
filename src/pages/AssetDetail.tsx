@@ -1,6 +1,7 @@
 import { ArrowLeft, Building2, Pencil, Trash2, Wallet } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ASSET_CATEGORIES, ASSET_NATURES } from '../data/categories';
+import { ASSET_CATEGORY_FORM_CONFIG, assetCategorySupports, assetFieldLabel } from '../data/assetFields';
 import { DEFAULT_MATURITY_DATE, formatMonthDayFromIso, formatSlashDate } from '../lib/date';
 import { Amount, EmptyState } from '../components/ui';
 
@@ -98,24 +99,60 @@ export function AssetDetail({ assetId }: { assetId: string | null }) {
                 <dd>{ASSET_NATURES[asset.nature].label}</dd>
               </div>
               <div className="detail-row">
-                <dt>所属机构</dt>
+                <dt>{ASSET_CATEGORY_FORM_CONFIG[asset.category].institutionLabel}</dt>
                 <dd>{asset.institution}</dd>
               </div>
-              <div className="detail-row">
-                <dt>到期日</dt>
-                <dd>
-                  {formatSlashDate(asset.maturityDate)}
-                  {asset.maturityDate === DEFAULT_MATURITY_DATE ? (
-                    <span className="detail-tag">无到期日</span>
-                  ) : null}
-                </dd>
-              </div>
-              <div className="detail-row">
-                <dt>到期利息</dt>
-                <dd>
-                  <Amount value={asset.maturityInterest} />
-                </dd>
-              </div>
+              {assetCategorySupports(asset.category, 'cardLast4') && asset.cardLast4 ? (
+                <div className="detail-row">
+                  <dt>{assetFieldLabel(asset.category, 'cardLast4', '卡号尾号')}</dt>
+                  <dd>{asset.cardLast4}</dd>
+                </div>
+              ) : null}
+              {assetCategorySupports(asset.category, 'annualRate') && asset.annualRate > 0 ? (
+                <div className="detail-row">
+                  <dt>{assetFieldLabel(asset.category, 'annualRate', '年利率')}</dt>
+                  <dd>{asset.annualRate}%</dd>
+                </div>
+              ) : null}
+              {assetCategorySupports(asset.category, 'startDate') && asset.startDate ? (
+                <div className="detail-row">
+                  <dt>{assetFieldLabel(asset.category, 'startDate', '起息日')}</dt>
+                  <dd>{formatSlashDate(asset.startDate)}</dd>
+                </div>
+              ) : null}
+              {assetCategorySupports(asset.category, 'costBasis') && asset.costBasis > 0 ? (
+                <div className="detail-row">
+                  <dt>{assetFieldLabel(asset.category, 'costBasis', '投入本金')}</dt>
+                  <dd>
+                    <Amount value={asset.costBasis} />
+                  </dd>
+                </div>
+              ) : null}
+              {assetCategorySupports(asset.category, 'purchaseDate') && asset.purchaseDate ? (
+                <div className="detail-row">
+                  <dt>{assetFieldLabel(asset.category, 'purchaseDate', '购入日期')}</dt>
+                  <dd>{formatSlashDate(asset.purchaseDate)}</dd>
+                </div>
+              ) : null}
+              {assetCategorySupports(asset.category, 'maturityDate') ? (
+                <div className="detail-row">
+                  <dt>{assetFieldLabel(asset.category, 'maturityDate', '到期日')}</dt>
+                  <dd>
+                    {formatSlashDate(asset.maturityDate)}
+                    {asset.maturityDate === DEFAULT_MATURITY_DATE ? (
+                      <span className="detail-tag">无到期日</span>
+                    ) : null}
+                  </dd>
+                </div>
+              ) : null}
+              {assetCategorySupports(asset.category, 'maturityInterest') ? (
+                <div className="detail-row">
+                  <dt>{assetFieldLabel(asset.category, 'maturityInterest', '到期利息')}</dt>
+                  <dd>
+                    <Amount value={asset.maturityInterest} />
+                  </dd>
+                </div>
+              ) : null}
               {asset.note ? (
                 <div className="detail-row">
                   <dt>备注</dt>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ScanFace, ShieldCheck } from 'lucide-react';
 import { LogoMark } from './Logo';
@@ -31,6 +31,7 @@ export function AppLockScreen({
   const [password, setPassword] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const autoFaceAttempted = useRef(false);
 
   const handleFaceUnlock = async () => {
     if (faceBusy) return;
@@ -48,6 +49,15 @@ export function AppLockScreen({
     setPassword('');
     setFaceBusy(false);
   };
+
+  // 已开启 Face ID 时，锁屏出现后自动调起系统 Face ID，无需用户再点一下按钮。
+  // 只自动尝试一次；取消 / 失败后保留按钮供手动重试，并自动展开密码输入。
+  useEffect(() => {
+    if (!faceIdAvailable || autoFaceAttempted.current) return;
+    autoFaceAttempted.current = true;
+    void handleFaceUnlock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [faceIdAvailable]);
 
   const handlePasswordUnlock = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

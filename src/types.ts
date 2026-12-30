@@ -44,10 +44,20 @@ export interface Asset {
   /** 具体银行 / 理财公司 / 机构，资产筛选的重要维度 */
   institution: string;
   balance: number;
-  /** 到期日 YYYY-MM-DD；活期等没有到期日的产品默认 9999-12-31 */
+  /** 到期日 YYYY-MM-DD；活期等没有到期日的产品可用 9999-12-31 表示无到期日 */
   maturityDate: string;
   /** 到期利息（元） */
   maturityInterest: number;
+  /** 银行卡卡号尾号（可选，银行卡类别） */
+  cardLast4: string;
+  /** 年利率 / 年化收益率（%），活期、定期、投资理财使用 */
+  annualRate: number;
+  /** 起息日 YYYY-MM-DD（定期存款）；不适用时为空字符串 */
+  startDate: string;
+  /** 投入本金 / 购入成本（投资理财、房产车辆）；不适用时为 0 */
+  costBasis: number;
+  /** 购入日期 YYYY-MM-DD（房产车辆）；不适用时为空字符串 */
+  purchaseDate: string;
   note: string;
   createdAt: string;
   updatedAt: string;
@@ -61,8 +71,16 @@ export interface AssetInput {
   balance: number;
   maturityDate: string;
   maturityInterest: number;
+  cardLast4: string;
+  annualRate: number;
+  startDate: string;
+  costBasis: number;
+  purchaseDate: string;
   note: string;
 }
+
+/** 按资产类别维护的机构字典（可编辑；旧备份缺少时使用默认字典） */
+export type InstitutionDictionary = Record<AssetCategory, string[]>;
 
 export interface Liability {
   id: string;
@@ -159,6 +177,8 @@ export interface AppData {
   liabilities: Liability[];
   plans: Plan[];
   records: FlowRecord[];
+  /** 按资产类别维护的机构字典 */
+  institutions: InstitutionDictionary;
   settings: AppSettings;
 }
 

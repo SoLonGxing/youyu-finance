@@ -19,7 +19,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import type { AssetCategory, AssetNature, Cycle, LiabilityCategory, PlanKind } from '../types';
+import type { AssetCategory, AssetNature, Cycle, InstitutionDictionary, LiabilityCategory, PlanKind } from '../types';
 
 export interface CategoryMeta {
   label: string;
@@ -92,9 +92,13 @@ export const INSTITUTION_SUGGESTIONS: Record<AssetCategory, string[]> = {
   other: ['住房公积金管理中心', '社保个人账户', '个人'],
 };
 
-export const ALL_INSTITUTION_SUGGESTIONS: string[] = Array.from(
-  new Set(Object.values(INSTITUTION_SUGGESTIONS).flat()),
-);
+/** 返回一份可编辑的默认机构字典（每个类别独立数组，避免修改默认常量） */
+export function createDefaultInstitutions(): InstitutionDictionary {
+  return ASSET_CATEGORY_ORDER.reduce((result, category) => {
+    result[category] = [...INSTITUTION_SUGGESTIONS[category]];
+    return result;
+  }, {} as InstitutionDictionary);
+}
 
 export const LIABILITY_CATEGORY_ORDER: LiabilityCategory[] = [
   'mortgage',

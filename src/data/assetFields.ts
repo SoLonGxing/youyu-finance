@@ -1,0 +1,122 @@
+import type { AssetCategory } from '../types';
+
+export type AssetFieldKey =
+  | 'cardLast4'
+  | 'annualRate'
+  | 'startDate'
+  | 'costBasis'
+  | 'purchaseDate'
+  | 'maturityDate'
+  | 'maturityInterest';
+
+export interface AssetCategoryFormConfig {
+  namePlaceholder: string;
+  institutionLabel: string;
+  institutionPlaceholder: string;
+  balanceLabel: string;
+  balanceHint: string;
+  fields: AssetFieldKey[];
+  labels: Partial<Record<AssetFieldKey, string>>;
+}
+
+export const ASSET_CATEGORY_FORM_CONFIG: Record<AssetCategory, AssetCategoryFormConfig> = {
+  cash: {
+    namePlaceholder: '例如：现金零钱、备用金',
+    institutionLabel: '存放位置',
+    institutionPlaceholder: '例如：随身钱包、家中',
+    balanceLabel: '当前金额',
+    balanceHint: '按你此刻手上的现金金额填写，之后可以随时更新。',
+    fields: [],
+    labels: {},
+  },
+  bank: {
+    namePlaceholder: '例如：招商银行储蓄卡',
+    institutionLabel: '发卡银行',
+    institutionPlaceholder: '例如：招商银行',
+    balanceLabel: '当前余额',
+    balanceHint: '按你此刻看到的账户余额填写，之后可以随时更新。',
+    fields: ['cardLast4'],
+    labels: { cardLast4: '卡号尾号' },
+  },
+  ewallet: {
+    namePlaceholder: '例如：支付宝余额、微信零钱',
+    institutionLabel: '所属平台',
+    institutionPlaceholder: '例如：支付宝、微信支付',
+    balanceLabel: '账户余额',
+    balanceHint: '按你此刻看到的钱包余额填写，之后可以随时更新。',
+    fields: [],
+    labels: {},
+  },
+  demandDeposit: {
+    namePlaceholder: '例如：朝朝宝、活期存款',
+    institutionLabel: '所属银行',
+    institutionPlaceholder: '例如：招商银行',
+    balanceLabel: '当前余额',
+    balanceHint: '按你此刻看到的账户余额填写，之后可以随时更新。',
+    fields: ['annualRate'],
+    labels: { annualRate: '年利率' },
+  },
+  timeDeposit: {
+    namePlaceholder: '例如：三年定期存款',
+    institutionLabel: '所属银行',
+    institutionPlaceholder: '例如：招商银行',
+    balanceLabel: '当前余额 / 本金',
+    balanceHint: '填写这笔定期存款的本金或当前余额。',
+    fields: ['annualRate', 'startDate', 'maturityDate', 'maturityInterest'],
+    labels: {
+      annualRate: '年利率',
+      startDate: '起息日',
+      maturityDate: '到期日',
+      maturityInterest: '到期利息',
+    },
+  },
+  investment: {
+    namePlaceholder: '例如：指数基金组合、股票账户',
+    institutionLabel: '平台 / 机构',
+    institutionPlaceholder: '例如：蚂蚁财富、招商证券',
+    balanceLabel: '当前市值',
+    balanceHint: '填写这笔投资当前的市值或账户余额。',
+    fields: ['costBasis', 'annualRate', 'maturityDate', 'maturityInterest'],
+    labels: {
+      costBasis: '投入本金',
+      annualRate: '年化收益率',
+      maturityDate: '到期日',
+      maturityInterest: '到期收益 / 利息',
+    },
+  },
+  property: {
+    namePlaceholder: '例如：自住房产、家用车',
+    institutionLabel: '归属 / 机构',
+    institutionPlaceholder: '例如：个人、家庭共有',
+    balanceLabel: '当前估值',
+    balanceHint: '按当前市场价值估算，可随时修改。',
+    fields: ['costBasis', 'purchaseDate'],
+    labels: { costBasis: '购入价格', purchaseDate: '购入日期' },
+  },
+  receivable: {
+    namePlaceholder: '例如：借给朋友的周转款、应收货款',
+    institutionLabel: '欠款人 / 机构',
+    institutionPlaceholder: '例如：亲友、公司',
+    balanceLabel: '应收金额',
+    balanceHint: '填写对方目前还欠你的金额。',
+    fields: ['maturityDate', 'maturityInterest'],
+    labels: { maturityDate: '约定还款日', maturityInterest: '预计利息' },
+  },
+  other: {
+    namePlaceholder: '例如：住房公积金、社保账户',
+    institutionLabel: '所属机构 / 来源',
+    institutionPlaceholder: '例如：住房公积金管理中心',
+    balanceLabel: '当前估值',
+    balanceHint: '按当前可确认的金额填写，之后可以随时更新。',
+    fields: [],
+    labels: {},
+  },
+};
+
+export function assetCategorySupports(category: AssetCategory, field: AssetFieldKey): boolean {
+  return ASSET_CATEGORY_FORM_CONFIG[category].fields.includes(field);
+}
+
+export function assetFieldLabel(category: AssetCategory, field: AssetFieldKey, fallback: string): string {
+  return ASSET_CATEGORY_FORM_CONFIG[category].labels[field] ?? fallback;
+}

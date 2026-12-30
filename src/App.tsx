@@ -6,6 +6,7 @@ import type {
   ConfirmState,
   FlowRecord,
   IncomeInput,
+  InstitutionDictionary,
   Liability,
   LiabilityInput,
   ModalState,
@@ -345,6 +346,10 @@ export default function App() {
     }));
   }, []);
 
+  const updateInstitutionDict = useCallback((next: InstitutionDictionary) => {
+    setData((prev) => ({ ...prev, institutions: next }));
+  }, []);
+
   const openModal = useCallback((next: NonNullable<ModalState>) => setModal(next), []);
   const closeModal = useCallback(() => setModal(null), []);
   const requestConfirm = useCallback((next: ConfirmState) => setConfirm(next), []);
@@ -676,6 +681,7 @@ export default function App() {
       deleteRecord,
       updateSettings,
       togglePrivacy,
+      updateInstitutionDict,
       appLockEnabled: Boolean(lockConfig),
       appLockFaceIdEnabled: Boolean(lockConfig && hasFaceIdCredential(lockConfig)),
       appLockSupported,
@@ -721,6 +727,7 @@ export default function App() {
       deleteRecord,
       updateSettings,
       togglePrivacy,
+      updateInstitutionDict,
       lockConfig,
       appLockSupported,
       applyAppLockConfig,
