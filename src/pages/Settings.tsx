@@ -1,0 +1,471 @@
+import { useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
+import {
+  BellRing,
+  CalendarDays,
+  Check,
+  Download,
+  Eye,
+  EyeOff,
+  HardDrive,
+  Info,
+  Lock,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { REMINDER_DEFAULT_OPTIONS } from '../data/categories';
+import { normalizeTime } from '../lib/date';
+import { planMonthly, sumBy } from '../lib/money';
+import { parseBackupText } from '../lib/storage';
+import { Amount, IconTile, Switch } from '../components/ui';
+
+const MAX_BACKUP_SIZE = 2 * 1024 * 1024;
+
+export function Settings() {
+  const {
+    data,
+    permission,
+    updateSettings,
+    togglePrivacy,
+    setBrowserNotify,
+    testBrowserNotify,
+    exportBackup,
+    applyImportedData,
+    exportCalendar,
+    resetToSample,
+    clearAllData,
+    requestConfirm,
+    showToast,
+  } = useApp();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+
+  const settings = data.settings;
+  const notifyOn = settings.browserNotifyEnabled && permission === 'granted';
+  const reminderTime = normalizeTime(settings.reminderTime);
+
+  const dayOptions = Array.from(
+    new Set([...REMINDER_DEFAULT_OPTIONS, settings.defaultReminderDays]),
+  ).sort((a, b) => a - b);
+
+  const monthlyOutflow = sumBy(
+    data.plans.filter((plan) => plan.kind !== 'income'),
+    planMonthly,
+  );
+
+  const notifyDescription = (() => {
+    if (permission === 'unsupported') {
+      return '当前浏览器不支持系统通知。可以改用日历导出，在手机系统日历里获得提醒。';
+    }
+    if (permission === 'denied') {
+      return '通知权限已被拒绝。请先在浏览器的网站设置中允许通知，再回来开启。';
+    }
+    if (notifyOn) {
+      return '已开启：页面打开时，进入提醒期的计划会推送到系统通知，同一期只提醒一次。';
+    }
+    return '开启后，页面打开时会通过系统通知提醒即将到期或已逾期的计划；页面关闭后不会推送。';
+  })();
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > MAX_BACKUP_SIZE) {
+      showToast('备份文件过大（超过 2 MB），无法导入', 'error');
+      return;
+    }
+    setImporting(true);
+    try {
+      const text = await file.text();
+      const imported = parseBackupText(text);
+      requestConfirm({
+        title: '导入备份并覆盖当前数据？',
+        description: `文件「${file.name}」包含 ${imported.assets.length} 笔资产、${imported.liabilities.length} 笔负债、${imported.plans.length} 项周期计划和 ${imported.records.length} 条流水。导入后会替换当前设备上的全部数据，建议先导出当前备份。`,
+        confirmLabel: '导入并覆盖',
+        tone: 'primary',
+        onConfirm: () => applyImportedData(imported),
+      });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '导入失败：文件无法解析', 'error');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleResetSample = () => {
+    requestConfirm({
+      title: '恢复示例数据？',
+      description: '当前设备上的全部资产、负债、计划、流水与设置都会被示例数据替换。如果这些数据对你有用，请先导出备份。',
+      confirmLabel: '恢复示例数据',
+      tone: 'danger',
+      onConfirm: resetToSample,
+    });
+  };
+
+  const handleClearAll = () => {
+    requestConfirm({
+      title: '清空所有数据？',
+      description: '所有资产、负债、周期计划、流水都会被删除，且无法恢复。此操作不会自动导出备份，建议先导出当前备份。',
+      confirmLabel: '清空全部数据',
+      tone: 'danger',
+      onConfirm: clearAllData,
+    });
+  };
+
+  const handleExportCalendar = () => {
+    exportCalendar();
+  };
+
+  return (
+    <div className="page-stack settings-page">
+      <section className="settings-banner" aria-label="数据概览">
+        <span className="settings-banner-icon" aria-hidden="true">
+          <Lock size={22} />
+        </span>
+        <div className="settings-banner-text">
+          <strong>本地优先，数据只属于你</strong>
+          <p>不需要注册账号，所有内容只保存在这个浏览器的本地存储里。换设备或清理浏览器前，记得导出备份。</p>
+        </div>
+        <div className="settings-banner-stats">
+          <div>
+            <strong>{data.assets.length}</strong>
+            <span>笔资产</span>
+          </div>
+          <div>
+            <strong>{data.liabilities.length}</strong>
+            <span>笔负债</span>
+          </div>
+          <div>
+            <strong>{data.plans.length}</strong>
+            <span>项计划</span>
+          </div>
+          <div>
+            <strong>{data.records.length}</strong>
+            <span>条流水</span>
+          </div>
+        </div>
+      </section>
+
+      <div className="settings-grid">
+        <div className="settings-col">
+          <section className="card settings-card">
+            <div className="settings-card-head">
+              <IconTile icon={BellRing} color="#B88327" soft="#FAF1DF" />
+              <div>
+                <h2>到期提醒</h2>
+                <p>选择提醒方式，设置默认提前天数与日历时间</p>
+              </div>
+            </div>
+
+            <div className="settings-card-body">
+              <div className="setting-row">
+                <div className="setting-row-main">
+                  <strong>浏览器通知</strong>
+                  <p>{notifyDescription}</p>
+                </div>
+                <div className="setting-row-side">
+                  <Switch
+                    checked={notifyOn}
+                    onChange={(next) => {
+                      void setBrowserNotify(next);
+                    }}
+                    label="浏览器通知"
+                  />
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-row-main">
+                  <strong>测试通知</strong>
+                  <p>发送一条测试通知，确认浏览器与系统通知是否正常工作。</p>
+                </div>
+                <div className="setting-row-side">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      void testBrowserNotify();
+                    }}
+                  >
+                    <Send size={14} />
+                    发送测试
+                  </button>
+                </div>
+              </div>
+
+              <div className="setting-block">
+                <div className="setting-row-main">
+                  <strong>新建计划的默认提醒</strong>
+                  <p>新增周期计划时默认提前多少天提醒；每项计划仍可单独调整。</p>
+                </div>
+                <div className="chip-wrap setting-chips">
+                  {dayOptions.map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      className={`chip chip-sm ${settings.defaultReminderDays === days ? 'active' : ''}`}
+                      onClick={() => updateSettings({ defaultReminderDays: days })}
+                      aria-pressed={settings.defaultReminderDays === days}
+                    >
+                      {settings.defaultReminderDays === days ? (
+                        <Check size={12} strokeWidth={2.8} />
+                      ) : null}
+                      {days === 0 ? '当天' : `提前 ${days} 天`}
+                    </button>
+                  ))}
+                </div>
+                <p className="field-hint">只影响之后新建的计划，已有计划保留自己的提醒设置。</p>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-row-main">
+                  <strong>日历提醒时间</strong>
+                  <p>导出的 .ics 事件在这个时间开始，并按各计划的提前天数附带提醒。</p>
+                </div>
+                <div className="setting-row-side">
+                  <div className="input-affix time-affix">
+                    <input
+                      type="time"
+                      className="input time-input"
+                      value={reminderTime}
+                      onChange={(event) => {
+                        if (event.target.value) {
+                          updateSettings({ reminderTime: normalizeTime(event.target.value) });
+                        }
+                      }}
+                      aria-label="日历提醒时间"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="notice-box">
+                <Info size={16} />
+                <span>
+                  网页版的通知只在页面打开时生效。想在 iPhone 上按时收到提醒，推荐导出日历文件（.ics），再用系统「文件」或「邮件」打开并添加到日历。网页版无法直接写入系统「提醒事项」。
+                </span>
+              </div>
+
+              <div className="calendar-cta">
+                <button type="button" className="btn btn-primary" onClick={handleExportCalendar}>
+                  <CalendarDays size={16} />
+                  导出日历提醒（.ics）
+                </button>
+                <span className="calendar-cta-hint">
+                  共 {data.plans.length} 项周期计划
+                  {data.plans.some((plan) => !plan.reminderEnabled)
+                    ? `，其中 ${data.plans.filter((plan) => !plan.reminderEnabled).length} 项未开启提醒`
+                    : '，全部已附带提醒'}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section className="card settings-card mobile-tip-card">
+            <div className="settings-card-head">
+              <IconTile icon={Smartphone} color="#3F6FA8" soft="#EAF1F9" />
+              <div>
+                <h2>在 iPhone 上使用</h2>
+                <p>添加到主屏幕与离线使用</p>
+              </div>
+            </div>
+            <div className="settings-card-body">
+              <ul className="about-list">
+                <li>
+                  <span className="about-check">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <span>把构建好的 dist/ 部署到 HTTPS 站点（静态托管或自己 NAS 的 HTTPS 目录）后，在 iPhone Safari 打开一次并点分享 →「添加到主屏幕」，之后可全屏打开、断网也能使用缓存。</span>
+                </li>
+                <li>
+                  <span className="about-check">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <span>离线缓存与主屏幕独立运行只在 HTTPS（或 localhost）下生效；普通 http://192.168.x.x 局域网地址只能在线试用，系统通知也可能不可用。</span>
+                </li>
+                <li>
+                  <span className="about-check">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <span>导出 .ics 后添加到 iPhone 日历，即可获得系统级到期提醒；重新导入不会自动覆盖旧事件，修改计划后建议删除旧日历再导入。</span>
+                </li>
+                <li>
+                  <span className="about-check">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <span>数据只保存在当前浏览器；更换网址 / 端口、清理网站数据都会让本地数据和离线缓存丢失，请定期导出 JSON 备份。</span>
+                </li>
+              </ul>
+            </div>
+          </section>
+        </div>
+
+        <div className="settings-col">
+          <section className="card settings-card">
+            <div className="settings-card-head">
+              <IconTile
+                icon={settings.privacyMode ? EyeOff : Eye}
+                color="#7658A8"
+                soft="#F0EBF8"
+              />
+              <div>
+                <h2>隐私模式</h2>
+                <p>在公共场合查看时，一键隐藏所有金额</p>
+              </div>
+              <div className="settings-card-side">
+                <Switch checked={settings.privacyMode} onChange={togglePrivacy} label="隐私模式" />
+              </div>
+            </div>
+            <div className="settings-card-body">
+              <div className="privacy-preview">
+                <div>
+                  <span>总览金额预览</span>
+                  <strong>
+                    <Amount value={128650.5} />
+                  </strong>
+                </div>
+                <span className={`privacy-state ${settings.privacyMode ? 'is-on' : ''}`}>
+                  {settings.privacyMode ? '已隐藏' : '显示中'}
+                </span>
+              </div>
+              <p className="field-hint">
+                开启后，资产、负债、计划、流水与提示中的金额都会显示为 ¥••••••；也可以在总览页右上角的眼睛按钮快速切换。
+              </p>
+            </div>
+          </section>
+
+          <section className="card settings-card">
+            <div className="settings-card-head">
+              <IconTile icon={HardDrive} color="#1F6B54" soft="#E6F0EB" />
+              <div>
+                <h2>数据备份</h2>
+                <p>导出 JSON 备份，随时导入恢复</p>
+              </div>
+            </div>
+            <div className="settings-card-body">
+              <div className="data-grid">
+                <div className="data-pill">
+                  <span>资产合计</span>
+                  <strong>
+                    <Amount
+                      value={sumBy(data.assets, (asset) => asset.balance)}
+                      decimals={0}
+                    />
+                  </strong>
+                </div>
+                <div className="data-pill">
+                  <span>负债合计</span>
+                  <strong>
+                    <Amount
+                      value={sumBy(data.liabilities, (item) => item.balance)}
+                      decimals={0}
+                    />
+                  </strong>
+                </div>
+                <div className="data-pill">
+                  <span>月均固定支出</span>
+                  <strong>
+                    <Amount value={monthlyOutflow} decimals={0} />
+                  </strong>
+                </div>
+                <div className="data-pill">
+                  <span>流水记录</span>
+                  <strong>{data.records.length} 条</strong>
+                </div>
+              </div>
+
+              <div className="backup-grid">
+                <button type="button" className="btn btn-primary" onClick={exportBackup}>
+                  <Download size={16} />
+                  导出备份
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={importing}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={16} />
+                  {importing ? '正在读取…' : '导入备份'}
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={handleResetSample}>
+                  <RotateCcw size={16} />
+                  恢复示例数据
+                </button>
+                <button type="button" className="btn btn-danger-ghost" onClick={handleClearAll}>
+                  <Trash2 size={16} />
+                  清空所有数据
+                </button>
+              </div>
+              <p className="field-hint">
+                备份文件包含全部资产、负债、周期计划、流水与设置；导入备份会覆盖当前数据。浏览器本地存储被清理后无法找回，建议定期导出到「文件」或网盘。
+              </p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="sr-only"
+                onChange={(event) => {
+                  void handleImportFile(event);
+                }}
+                aria-label="选择 JSON 备份文件"
+              />
+            </div>
+          </section>
+
+          <section className="card settings-card">
+            <div className="settings-card-head">
+              <IconTile icon={ShieldCheck} color="#3F7C78" soft="#E8F3F1" />
+              <div>
+                <h2>关于有余</h2>
+                <p>网页版 v1.2 · 可安装到主屏幕并离线使用</p>
+              </div>
+            </div>
+            <div className="settings-card-body">
+              <ul className="about-list">
+                <li>
+                  <span className="about-check">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <span>
+                    <strong>净资产 = 总资产 − 总负债。</strong>资产按账户余额手动更新，负债按剩余欠款手动更新。
+                  </span>
+                </li>
+                <li>
+                  <span className="about-check">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <span>标记计划执行只会生成一条流水并把下次日期顺延，不会自动增减资产或负债余额。</span>
+                </li>
+                <li>
+                  <span className="about-check">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <span>当前版本不包含预算、图表、小组件、OCR、多币种、自动摊销利息与自动余额联动。</span>
+                </li>
+                <li>
+                  <span className="about-check">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <span>提醒中心与浏览器通知依赖页面打开；系统级提醒请使用导出的 .ics 日历文件。</span>
+                </li>
+                <li>
+                  <span className="about-check">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  <span>部署到 HTTPS 后联网打开一次，即可「添加到主屏幕」并离线使用；网页版更新后，下次联网打开时会自动获取新版本。</span>
+                </li>
+              </ul>
+              <p className="settings-version">有余 · 本地优先的个人理财小助手 · 网页版 v1.2</p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

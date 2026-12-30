@@ -1,0 +1,26 @@
+{
+  "name": "youyu-finance",
+  "private": true,
+  "version": "1.2.0",
+  "type": "module",
+  "description": "有余 · 本地优先的个人理财小助手：记录资产、固定花销与到期提醒。",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^6.0.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.6"
+  }
+}
