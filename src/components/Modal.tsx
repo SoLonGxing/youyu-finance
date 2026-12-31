@@ -8,6 +8,10 @@ export function Modal({
   subtitle,
   icon,
   size = 'md',
+  variant = 'default',
+  formId,
+  submitLabel = '保存',
+  cancelLabel = '取消',
   onClose,
   children,
 }: {
@@ -15,6 +19,10 @@ export function Modal({
   subtitle?: string;
   icon?: ReactNode;
   size?: 'sm' | 'md' | 'lg';
+  variant?: 'default' | 'sheet';
+  formId?: string;
+  submitLabel?: string;
+  cancelLabel?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -74,17 +82,34 @@ export function Modal({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className={`modal-panel modal-${size}`} role="dialog" aria-modal="true" aria-label={title}>
-        <header className="modal-head">
-          {icon ? <span className="modal-head-icon">{icon}</span> : null}
-          <div className="modal-head-text">
-            <h2 className="modal-title">{title}</h2>
-            {subtitle ? <p className="modal-subtitle">{subtitle}</p> : null}
-          </div>
-          <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label="关闭">
-            <X size={18} />
-          </button>
-        </header>
+      <div
+        className={`modal-panel modal-${size}${variant === 'sheet' ? ' modal-sheet-panel' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        {variant === 'sheet' ? (
+          <header className="sheet-nav">
+            <button type="button" className="sheet-nav-btn" onClick={onClose}>
+              {cancelLabel}
+            </button>
+            <h2 className="sheet-nav-title modal-title">{title}</h2>
+            <button type="submit" form={formId} className="sheet-nav-btn sheet-nav-save">
+              {submitLabel}
+            </button>
+          </header>
+        ) : (
+          <header className="modal-head">
+            {icon ? <span className="modal-head-icon">{icon}</span> : null}
+            <div className="modal-head-text">
+              <h2 className="modal-title">{title}</h2>
+              {subtitle ? <p className="modal-subtitle">{subtitle}</p> : null}
+            </div>
+            <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label="关闭">
+              <X size={18} />
+            </button>
+          </header>
+        )}
         {children}
       </div>
     </div>,

@@ -13,6 +13,7 @@ const META: Record<Page, { title: string }> = {
   records: { title: '记录' },
   settings: { title: '提醒与设置' },
   'asset-detail': { title: '资产详情' },
+  'liability-detail': { title: '负债详情' },
 };
 
 export function Topbar() {

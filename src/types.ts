@@ -34,7 +34,9 @@ export type Page =
   | 'records'
   | 'settings'
   /** 隐藏详情页（不在侧边栏 / 底部导航中），通过 #/assets/:id 进入 */
-  | 'asset-detail';
+  | 'asset-detail'
+  /** 隐藏负债详情页（不在侧边栏 / 底部导航中），通过 #/liabilities/:id 进入 */
+  | 'liability-detail';
 
 export interface Asset {
   id: string;
@@ -239,4 +241,7 @@ export interface ConfirmState {
   confirmLabel?: string;
   tone?: 'danger' | 'primary';
   onConfirm: () => void;
+  /** 可选的第三选择（如删除负债时保留关联还款计划为普通支出计划） */
+  alternativeLabel?: string;
+  onAlternative?: () => void;
 }

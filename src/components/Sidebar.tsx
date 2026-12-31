@@ -39,7 +39,10 @@ export function Sidebar() {
         <div className="nav-label">工作台</div>
         {MAIN_NAV.map((item) => {
           const Icon = item.icon;
-          const active = page === item.page || (page === 'asset-detail' && item.page === 'assets');
+          const active =
+            page === item.page ||
+            (page === 'asset-detail' && item.page === 'assets') ||
+            (page === 'liability-detail' && item.page === 'liabilities');
           return (
             <button
               key={item.page}

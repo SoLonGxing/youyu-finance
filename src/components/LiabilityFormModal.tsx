@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Check, CreditCard } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import type { Liability, LiabilityCategory } from '../types';
 import { useApp } from '../context/AppContext';
 import {
@@ -10,7 +10,7 @@ import {
 } from '../data/categories';
 import { parseAmount, roundMoney } from '../lib/money';
 import { Modal } from './Modal';
-import type { ToneStyle } from './ui';
+import { SheetRow, SheetSection } from './SheetForm';
 
 interface FormErrors {
   name?: string;
@@ -27,8 +27,9 @@ export function LiabilityFormModal({
   liability?: Liability;
   onClose: () => void;
 }) {
-  const { saveLiability } = useApp();
+  const { data, saveLiability, requestConfirm } = useApp();
   const isEdit = Boolean(liability);
+  const formId = useId();
 
   const [name, setName] = useState(liability?.name ?? '');
   const [category, setCategory] = useState<LiabilityCategory>(liability?.category ?? 'mortgage');
@@ -42,8 +43,24 @@ export function LiabilityFormModal({
   const [createPlan, setCreatePlan] = useState(true);
   const [errors, setErrors] = useState<FormErrors>({});
 
+  const CategoryIcon = LIABILITY_CATEGORIES[category].icon;
+  const creditorOptions = Array.from(
+    new Set([...CREDITOR_SUGGESTIONS, ...data.liabilities.map((item) => item.creditor)]),
+  ).filter(Boolean);
   const parsedMonthlyForCheckbox = parseAmount(monthlyPayment);
   const showPlanOption = !isEdit && parsedMonthlyForCheckbox !== null && parsedMonthlyForCheckbox > 0;
+  const linkedPlans = liability
+    ? data.plans.filter((plan) => plan.linkedLiabilityId === liability.id)
+    : [];
+
+  const clearError = (key: keyof FormErrors) => {
+    setErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -76,232 +93,190 @@ export function LiabilityFormModal({
       return;
     }
 
-    saveLiability(
-      {
-        name: trimmedName,
-        category,
-        creditor: trimmedCreditor,
-        balance: parsedBalance,
-        monthlyPayment: roundMoney(parsedMonthly),
-        dueDay: dayNumber,
-        note: note.trim(),
-        createPlan,
-      },
-      liability?.id,
-    );
+    const payload = {
+      name: trimmedName,
+      category,
+      creditor: trimmedCreditor,
+      balance: parsedBalance,
+      monthlyPayment: roundMoney(parsedMonthly),
+      dueDay: dayNumber,
+      note: note.trim(),
+      createPlan,
+    };
+
+    // 编辑负债把月供改为 0 且存在关联还款计划时，先确认是否停用该计划
+    if (liability && linkedPlans.length > 0 && payload.monthlyPayment <= 0) {
+      requestConfirm({
+        title: '停用关联的还款计划？',
+        description: `月供改为 0 后，关联的还款计划「${linkedPlans[0].name}」将一并删除（历史流水继续保留）。之后仍可在负债页重新生成。`,
+        confirmLabel: '停用并保存',
+        tone: 'danger',
+        onConfirm: () => {
+          saveLiability(payload, liability.id);
+          onClose();
+        },
+      });
+      return;
+    }
+
+    saveLiability(payload, liability?.id);
     onClose();
   };
 
   return (
     <Modal
+      variant="sheet"
       title={isEdit ? '编辑负债' : '添加负债'}
-      subtitle="记录当前欠款与每月还款安排"
-      icon={<CreditCard size={20} />}
+      formId={formId}
+      submitLabel="保存"
       onClose={onClose}
     >
-      <form className="modal-form" onSubmit={handleSubmit} noValidate>
-        <div className="modal-body">
-          <div className="field">
-            <label className="field-label" htmlFor="liability-name">
-              负债名称
-            </label>
-            <input
-              id="liability-name"
-              className={`input ${errors.name ? 'has-error' : ''}`}
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
-              }}
-              placeholder="例如：住房贷款、信用卡账单"
-              maxLength={30}
-              autoFocus
-              autoComplete="off"
-            />
-            {errors.name ? <p className="field-error">{errors.name}</p> : null}
-          </div>
+      <form id={formId} className="sheet-form" onSubmit={handleSubmit} noValidate>
+        <div className="sheet-body">
+          <SheetSection title="基本信息">
+            <SheetRow label="负债名称" htmlFor="liability-name" error={errors.name}>
+              <input
+                id="liability-name"
+                className="sheet-input"
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  clearError('name');
+                }}
+                placeholder="例如：住房贷款"
+                maxLength={30}
+                autoFocus
+                autoComplete="off"
+              />
+            </SheetRow>
 
-          <div className="field">
-            <span className="field-label">负债类别</span>
-            <div className="choice-grid cols-4">
-              {LIABILITY_CATEGORY_ORDER.map((key) => {
-                const meta = LIABILITY_CATEGORIES[key];
-                const Icon = meta.icon;
-                const selected = category === key;
-                const style: ToneStyle = { '--tone': meta.color, '--tone-soft': meta.soft };
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`choice ${selected ? 'selected' : ''}`}
-                    style={style}
-                    onClick={() => setCategory(key)}
-                    aria-pressed={selected}
-                  >
-                    <Icon className="choice-icon" size={18} strokeWidth={2} />
-                    <span>{meta.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+            <SheetRow label="负债类别" htmlFor="liability-category">
+              <div className="sheet-select-wrap">
+                <CategoryIcon size={17} className="sheet-select-icon" aria-hidden="true" />
+                <select
+                  id="liability-category"
+                  className="sheet-select"
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value as LiabilityCategory)}
+                >
+                  {LIABILITY_CATEGORY_ORDER.map((key) => (
+                    <option key={key} value={key}>
+                      {LIABILITY_CATEGORIES[key].label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={14} className="sheet-select-chevron" aria-hidden="true" />
+              </div>
+            </SheetRow>
 
-          <div className="field">
-            <label className="field-label" htmlFor="liability-creditor">
-              债权方 / 机构
-              <span className="field-required">必填</span>
-            </label>
-            <input
-              id="liability-creditor"
-              className={`input ${errors.creditor ? 'has-error' : ''}`}
-              value={creditor}
-              onChange={(event) => {
-                setCreditor(event.target.value);
-                if (errors.creditor) setErrors((prev) => ({ ...prev, creditor: undefined }));
-              }}
-              placeholder="例如：招商银行、亲友"
-              maxLength={30}
-              autoComplete="off"
-            />
-            <div className="suggest-chips">
-              {CREDITOR_SUGGESTIONS.map((item) => {
-                const selected = creditor.trim() === item;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    className={`chip chip-sm ${selected ? 'active' : ''}`}
-                    onClick={() => {
-                      setCreditor(item);
-                      if (errors.creditor) setErrors((prev) => ({ ...prev, creditor: undefined }));
-                    }}
-                  >
-                    {selected ? <Check size={12} strokeWidth={2.6} /> : null}
-                    {item}
-                  </button>
-                );
-              })}
-            </div>
-            {errors.creditor ? <p className="field-error">{errors.creditor}</p> : null}
-          </div>
+            <SheetRow label="债权方 / 机构" htmlFor="liability-creditor" error={errors.creditor}>
+              <input
+                id="liability-creditor"
+                className="sheet-input"
+                value={creditor}
+                onChange={(event) => {
+                  setCreditor(event.target.value);
+                  clearError('creditor');
+                }}
+                placeholder="例如：招商银行"
+                maxLength={30}
+                list="liability-creditor-options"
+                autoComplete="off"
+              />
+            </SheetRow>
+          </SheetSection>
 
-          <div className="form-grid three">
-            <div className="field">
-              <label className="field-label" htmlFor="liability-balance">
-                剩余欠款
-              </label>
-              <div className="input-affix">
-                <span>¥</span>
+          <datalist id="liability-creditor-options">
+            {creditorOptions.map((item) => (
+              <option key={item} value={item} />
+            ))}
+          </datalist>
+
+          <SheetSection title="金额与还款">
+            <SheetRow label="剩余欠款" htmlFor="liability-balance" error={errors.balance}>
+              <div className="sheet-money">
                 <input
                   id="liability-balance"
-                  className={`input ${errors.balance ? 'has-error' : ''}`}
+                  className="sheet-input sheet-input-num"
                   value={balance}
                   onChange={(event) => {
                     setBalance(event.target.value);
-                    if (errors.balance) setErrors((prev) => ({ ...prev, balance: undefined }));
+                    clearError('balance');
                   }}
                   inputMode="decimal"
                   placeholder="0.00"
                   autoComplete="off"
                 />
-              </div>
-              {errors.balance ? <p className="field-error">{errors.balance}</p> : null}
-            </div>
+              <span className="sheet-affix">元</span>
+                </div>
+            </SheetRow>
 
-            <div className="field">
-              <label className="field-label" htmlFor="liability-monthly">
-                每月还款额
-                <span className="field-optional">可留空</span>
-              </label>
-              <div className="input-affix">
-                <span>¥</span>
+            <SheetRow label="每月还款额" htmlFor="liability-monthly" error={errors.monthlyPayment}>
+              <div className="sheet-money">
                 <input
                   id="liability-monthly"
-                  className={`input ${errors.monthlyPayment ? 'has-error' : ''}`}
+                  className="sheet-input sheet-input-num"
                   value={monthlyPayment}
                   onChange={(event) => {
                     setMonthlyPayment(event.target.value);
-                    if (errors.monthlyPayment) {
-                      setErrors((prev) => ({ ...prev, monthlyPayment: undefined }));
-                    }
+                    clearError('monthlyPayment');
                   }}
                   inputMode="decimal"
                   placeholder="0.00"
                   autoComplete="off"
                 />
-              </div>
-              {errors.monthlyPayment ? (
-                <p className="field-error">{errors.monthlyPayment}</p>
-              ) : null}
-            </div>
+              <span className="sheet-affix">元</span>
+                </div>
+            </SheetRow>
 
-            <div className="field">
-              <label className="field-label" htmlFor="liability-day">
-                每月还款日
-              </label>
-              <div className="input-affix input-suffix">
+            <SheetRow label="每月还款日" htmlFor="liability-day" error={errors.dueDay}>
+              <div className="sheet-money">
                 <input
                   id="liability-day"
-                  className={`input ${errors.dueDay ? 'has-error' : ''}`}
+                  className="sheet-input sheet-input-num"
                   value={dueDay}
                   onChange={(event) => {
                     setDueDay(event.target.value);
-                    if (errors.dueDay) setErrors((prev) => ({ ...prev, dueDay: undefined }));
+                    clearError('dueDay');
                   }}
                   inputMode="numeric"
                   placeholder="1–31"
                   autoComplete="off"
                 />
-                <span className="affix-suffix">日</span>
+                <span className="sheet-affix">日</span>
               </div>
-              {errors.dueDay ? <p className="field-error">{errors.dueDay}</p> : null}
-            </div>
-          </div>
+            </SheetRow>
 
-          {showPlanOption ? (
-            <label className="check-card">
+            {showPlanOption ? (
+              <label className="sheet-toggle-row">
+                <span className="sheet-toggle-copy">
+                  <span className="sheet-toggle-title">同时生成每月还款计划</span>
+                  <small>会在「周期计划」里按还款日提前提醒，并关联到本负债</small>
+                </span>
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={createPlan}
+                  onChange={(event) => setCreatePlan(event.target.checked)}
+                />
+                <span className="sheet-switch" aria-hidden="true" />
+              </label>
+            ) : null}
+          </SheetSection>
+
+          <SheetSection title="其他">
+            <SheetRow label="备注" htmlFor="liability-note">
               <input
-                type="checkbox"
-                className="sr-only"
-                checked={createPlan}
-                onChange={(event) => setCreatePlan(event.target.checked)}
+                id="liability-note"
+                className="sheet-input"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="选填"
+                maxLength={80}
+                autoComplete="off"
               />
-              <span className="check-card-box" aria-hidden="true">
-                <Check size={13} strokeWidth={3} />
-              </span>
-              <span className="check-card-text">
-                <strong>同时生成每月还款计划</strong>
-                <small>
-                  会在「周期计划」里创建一条每月还款事项，按还款日提前提醒你，并关联到本负债。
-                </small>
-              </span>
-            </label>
-          ) : null}
-
-          <div className="field field-last">
-            <label className="field-label" htmlFor="liability-note">
-              备注
-              <span className="field-optional">选填</span>
-            </label>
-            <input
-              id="liability-note"
-              className="input"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="例如：剩余本金、利率或还款方式"
-              maxLength={80}
-              autoComplete="off"
-            />
-          </div>
-        </div>
-
-        <div className="modal-footer">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            取消
-          </button>
-          <button type="submit" className="btn btn-primary">
-            {isEdit ? '保存修改' : '添加负债'}
-          </button>
+            </SheetRow>
+          </SheetSection>
         </div>
       </form>
     </Modal>

@@ -27,6 +27,10 @@ export interface AppContextValue {
   activeAssetId: string | null;
   /** 打开隐藏的资产详情页（不在主菜单中） */
   openAsset: (assetId: string) => void;
+  /** 当前打开的负债详情 id（仅 liability-detail 页面有值） */
+  activeLiabilityId: string | null;
+  /** 打开隐藏的负债详情页（不在主菜单中） */
+  openLiability: (liabilityId: string) => void;
 
   reminderItems: ReminderItem[];
   permission: NotifyPermission;
@@ -45,7 +49,8 @@ export interface AppContextValue {
   deleteAsset: (id: string) => void;
 
   saveLiability: (input: LiabilityInput, id?: string) => void;
-  deleteLiability: (id: string) => void;
+  /** 删除负债；planAction 控制关联还款计划：一并删除或保留为普通支出计划（默认保留） */
+  deleteLiability: (id: string, planAction?: 'delete' | 'keep') => void;
 
   savePlan: (input: PlanInput, id?: string) => void;
   deletePlan: (id: string) => void;

@@ -92,9 +92,14 @@ export function Plans() {
   const handleDelete = (planId: string) => {
     const target = plans.find((plan) => plan.id === planId);
     if (!target) return;
+    const linkedLiability = target.linkedLiabilityId
+      ? data.liabilities.find((item) => item.id === target.linkedLiabilityId)
+      : undefined;
     requestConfirm({
       title: '删除这项周期计划？',
-      description: `「${target.name}」将不再出现在计划列表和提醒中。由它产生的历史流水记录会继续保留，删除后无法恢复。`,
+      description: linkedLiability
+        ? `「${target.name}」是负债「${linkedLiability.name}」的还款计划。删除后负债余额不受影响，但会失去这条还款提醒；之后编辑保存该负债时会重新生成还款计划。由它产生的历史流水记录会继续保留，删除后无法恢复。`
+        : `「${target.name}」将不再出现在计划列表和提醒中。由它产生的历史流水记录会继续保留，删除后无法恢复。`,
       confirmLabel: '删除计划',
       tone: 'danger',
       onConfirm: () => deletePlan(target.id),
@@ -285,7 +290,7 @@ export function Plans() {
                         {plan.kind === 'repayment' && linkedName ? (
                           <span className="plan-linked-tag">
                             <Landmark size={12} />
-                            关联「{linkedName}」
+                            来自负债 · {linkedName}
                           </span>
                         ) : null}
                       </div>

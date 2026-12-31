@@ -20,6 +20,7 @@ interface FormErrors {
   name?: string;
   amount?: string;
   nextDate?: string;
+  linkedLiabilityId?: string;
 }
 
 const NAME_PLACEHOLDERS: Record<PlanKind, string> = {
@@ -71,8 +72,25 @@ export function PlanFormModal({
     plan?.reminderDays ?? data.settings.defaultReminderDays,
   );
   const [linkedLiabilityId, setLinkedLiabilityId] = useState(linkedExists ? initialLinkedId : '');
-  const [note, setNote] = useState(plan?.note ?? (presetLiability ? '由负债生成，每月自动还款' : ''));
+  const [note, setNote] = useState(plan?.note ?? (presetLiability ? '由负债自动生成' : ''));
   const [errors, setErrors] = useState<FormErrors>({});
+
+  const hasOtherLinkedPlan = (liabilityId: string) =>
+    data.plans.some((item) => item.linkedLiabilityId === liabilityId && item.id !== plan?.id);
+
+  const handleLinkedLiabilityChange = (nextId: string) => {
+    setLinkedLiabilityId(nextId);
+    if (errors.linkedLiabilityId) setErrors((prev) => ({ ...prev, linkedLiabilityId: undefined }));
+    const target = data.liabilities.find((item) => item.id === nextId);
+    if (!target) return;
+    setName(`${target.name}还款`);
+    if (target.monthlyPayment > 0) setAmount(String(target.monthlyPayment));
+    setCycle('monthly');
+    setNextDate(nextDateForDay(target.dueDay, today));
+    if (!note.trim() || note === '由负债生成，每月自动还款' || note === '由负债自动生成') {
+      setNote('由负债自动生成');
+    }
+  };
 
   const dayOptions = Array.from(new Set([...REMINDER_DAY_OPTIONS, reminderDays])).sort(
     (a, b) => a - b,
@@ -93,6 +111,17 @@ export function PlanFormModal({
     if (!trimmedName) nextErrors.name = '请填写计划名称';
     if (parsedAmount === null || parsedAmount <= 0) nextErrors.amount = '请输入大于 0 的金额';
     if (!isValidDateKey(nextDate)) nextErrors.nextDate = '请选择正确的下次日期';
+    if (kind === 'repayment') {
+      const target = data.liabilities.find((item) => item.id === linkedLiabilityId);
+      if (!target) {
+        nextErrors.linkedLiabilityId =
+          data.liabilities.length > 0
+            ? '请选择要关联的负债'
+            : '还没有负债记录，请先到「负债」页添加';
+      } else if (hasOtherLinkedPlan(target.id)) {
+        nextErrors.linkedLiabilityId = `「${target.name}」已有还款计划，请直接编辑原计划，避免重复`;
+      }
+    }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0 || parsedAmount === null) return;
@@ -138,7 +167,12 @@ export function PlanFormModal({
                     type="button"
                     className={`choice ${selected ? 'selected' : ''}`}
                     style={style}
-                    onClick={() => setKind(key)}
+                    onClick={() => {
+                      setKind(key);
+                      if (errors.linkedLiabilityId) {
+                        setErrors((prev) => ({ ...prev, linkedLiabilityId: undefined }));
+                      }
+                    }}
                     aria-pressed={selected}
                   >
                     <Icon className="choice-icon" size={18} strokeWidth={2} />
@@ -234,7 +268,7 @@ export function PlanFormModal({
             <div className="field">
               <label className="field-label" htmlFor="plan-liability">
                 关联负债
-                <span className="field-optional">选填</span>
+                <span className="field-required">必填</span>
               </label>
               {data.liabilities.length > 0 ? (
                 <>
@@ -244,24 +278,32 @@ export function PlanFormModal({
                       id="plan-liability"
                       className="select"
                       value={linkedLiabilityId}
-                      onChange={(event) => setLinkedLiabilityId(event.target.value)}
+                      onChange={(event) => handleLinkedLiabilityChange(event.target.value)}
                     >
-                      <option value="">不关联，仅作为还款事项</option>
-                      {data.liabilities.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name}（{item.creditor}）
-                        </option>
-                      ))}
+                      <option value="">请选择要关联的负债</option>
+                      {data.liabilities.map((item) => {
+                        const taken = hasOtherLinkedPlan(item.id);
+                        return (
+                          <option key={item.id} value={item.id} disabled={taken}>
+                            {item.name}（{item.creditor}）{taken ? ' · 已有还款计划' : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                     <ChevronDown size={15} className="select-chevron" />
                   </div>
                   <p className="field-hint">
-                    网页版暂不会在还款后自动扣减负债余额，剩余欠款请随时在「负债」页更新。
+                    每个负债对应一条还款计划，避免与计划支出重复；修改负债的名称、月供或还款日会同步到这里，标记还款时自动扣减负债余额。
                   </p>
                 </>
               ) : (
-                <p className="field-hint">还没有负债记录，可以先不关联；之后可在「负债」页添加。</p>
+                <p className="field-hint">
+                  还没有负债记录。请先到「负债」页添加负债，还款计划会随负债自动生成；普通固定支出请选择「支出」类型。
+                </p>
               )}
+              {errors.linkedLiabilityId ? (
+                <p className="field-error">{errors.linkedLiabilityId}</p>
+              ) : null}
             </div>
           ) : null}
 
