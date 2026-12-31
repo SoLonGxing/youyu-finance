@@ -5700,6 +5700,22 @@ input[type='time'].input {
   font-weight: 500;
 }
 
+.sheet-input-readonly {
+  caret-color: transparent;
+  cursor: default;
+  user-select: none;
+}
+
+.sheet-row-hint {
+  margin: -2px 0 0;
+  padding: 0 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #6b7770;
+  text-align: left;
+}
+
 .sheet-input-date {
   flex: 0 1 auto;
   width: auto;
@@ -5990,5 +6006,222 @@ input[type='time'].input {
   .sheet-segment-btn {
     padding: 6px 8px;
     font-size: 12px;
+  }
+}
+
+/* ===== 投资理财：股票交易 / 分红 ===== */
+.detail-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.detail-card-head .detail-card-title {
+  margin-bottom: 0;
+}
+
+.stock-card {
+  padding-bottom: 12px;
+}
+
+.stock-empty {
+  margin: 8px 0 10px;
+  font-size: 12.8px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.stock-cleared {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--primary-soft);
+}
+
+.stock-cleared-badge {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 10.8px;
+  font-weight: 700;
+}
+
+.stock-cleared-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.6px;
+  color: var(--ink-2);
+}
+
+.stock-cleared-main strong {
+  flex-shrink: 0;
+  font-size: 20px;
+  font-weight: 780;
+  color: var(--primary-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-cleared-main .amount {
+  font-weight: inherit;
+}
+
+.stock-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 6px 0 12px;
+}
+
+.stock-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.stock-stat span {
+  font-size: 11.4px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.stock-stat strong {
+  font-size: 13.6px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stock-stat .amount {
+  font-weight: inherit;
+}
+
+.stock-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stock-item {
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.stock-item:last-child {
+  border-bottom: 0;
+}
+
+.stock-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stock-side {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.8px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.stock-side.is-buy {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.stock-side.is-sell {
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.stock-side.is-dividend {
+  background: #f4ecdf;
+  color: #8a6a2f;
+}
+
+.stock-item-date {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stock-item-amount {
+  margin-left: auto;
+  min-width: 0;
+  font-size: 13.6px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.stock-item-amount .amount {
+  font-weight: inherit;
+}
+
+.stock-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.stock-item-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-item-sub .amount {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.stock-item-note {
+  color: var(--ink-2);
+  word-break: break-word;
+}
+
+.stock-fee-note {
+  margin: 8px 0 2px;
+  font-size: 11.6px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+@media (max-width: 400px) {
+  .stock-item-head {
+    flex-wrap: wrap;
+  }
+
+  .stock-item-actions {
+    margin-left: auto;
   }
 }

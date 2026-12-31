@@ -65,6 +65,11 @@ function addMonthsClamped(key: string, months: number, anchorDay?: number | null
   return toDateKey(new Date(targetFirst.getFullYear(), targetFirst.getMonth(), day));
 }
 
+/** 给日期加减自然月（按原日号钳制到目标月最后一天，如 3/31 − 1 月 → 2/28） */
+export function addMonthsKey(key: string, months: number): string {
+  return addMonthsClamped(key, months);
+}
+
 /** 按周期顺延一次。月/季/年用 anchorDay 钳制月末（1/31 → 2/28 → 3/31） */
 export function advanceDueDate(key: string, cycle: 'weekly' | 'monthly' | 'quarterly' | 'yearly', anchorDay?: number | null): string {
   switch (cycle) {

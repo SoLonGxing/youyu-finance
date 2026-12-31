@@ -6,8 +6,10 @@
   "description": "有余 · 本地优先的个人理财小助手：记录资产、固定花销与到期提醒。",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/ensure-tsc.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "pretypecheck": "node scripts/ensure-tsc.mjs",
     "typecheck": "tsc -b"
   },
   "dependencies": {

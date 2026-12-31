@@ -19,6 +19,7 @@ import {
 import { assetCategorySupports, assetFieldLabel } from '../data/assetFields';
 import { formatSlashDate } from '../lib/date';
 import { sumBy } from '../lib/money';
+import { formatQuantity, summarizeStock } from '../lib/stock';
 import { Amount, EmptyState } from '../components/ui';
 
 /** 资产属性开关默认停在「非固定资产」 */
@@ -223,6 +224,14 @@ export function Assets() {
             <div className="entity-grid">
               {filteredAssets.map((asset) => {
                 const meta = ASSET_CATEGORIES[asset.category];
+                const stockSummary =
+                  asset.category === 'investment'
+                    ? summarizeStock(
+                        asset.trades ?? [],
+                        asset.dividends ?? [],
+                        asset.feeRate ?? 0,
+                      )
+                    : null;
                 return (
                   <article
                     className="entity-card asset-card is-clickable"
@@ -277,6 +286,25 @@ export function Assets() {
                           ) : null}
                         </div>
                       ) : null
+                    ) : stockSummary && stockSummary.hasTrades ? (
+                      <div className="asset-sub-row">
+                        {stockSummary.cleared ? (
+                          <span className="asset-sub-item">
+                            <strong>已清仓</strong>
+                          </span>
+                        ) : (
+                          <span className="asset-sub-item">
+                            持仓{' '}
+                            <strong>{formatQuantity(stockSummary.shares)} 股</strong>
+                          </span>
+                        )}
+                        <span className="asset-sub-item">
+                          手续费合计{' '}
+                          <strong>
+                            <Amount value={stockSummary.totalFee} />
+                          </strong>
+                        </span>
+                      </div>
                     ) : assetCategorySupports(asset.category, 'maturityDate') ||
                     assetCategorySupports(asset.category, 'maturityInterest') ? (
                       <div className="asset-sub-row">

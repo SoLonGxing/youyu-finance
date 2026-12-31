@@ -13,6 +13,8 @@ import type {
   Page,
   Plan,
   PlanInput,
+  StockDividendInput,
+  StockTradeInput,
   ToastAction,
   ToastItem,
   ToastTone,
@@ -408,7 +410,14 @@ export default function App() {
               )
             : [
                 ...prev.assets,
-                { id: uid('asset'), ...nextInput, createdAt: ts, updatedAt: ts },
+                {
+                  id: uid('asset'),
+                  ...nextInput,
+                  trades: [],
+                  dividends: [],
+                  createdAt: ts,
+                  updatedAt: ts,
+                },
               ],
         };
       });
@@ -421,6 +430,94 @@ export default function App() {
     (id: string) => {
       setData((prev) => ({ ...prev, assets: prev.assets.filter((asset) => asset.id !== id) }));
       showToast('资产已删除', 'info');
+    },
+    [showToast],
+  );
+
+  const saveTrade = useCallback(
+    (assetId: string, input: StockTradeInput, id?: string) => {
+      const ts = nowIso();
+      setData((prev) => ({
+        ...prev,
+        assets: prev.assets.map((asset) =>
+          asset.id === assetId
+            ? {
+                ...asset,
+                trades: id
+                  ? (asset.trades ?? []).map((trade) =>
+                      trade.id === id ? { ...trade, ...input } : trade,
+                    )
+                  : [...(asset.trades ?? []), { id: uid('trade'), ...input, createdAt: ts }],
+                updatedAt: ts,
+              }
+            : asset,
+        ),
+      }));
+      showToast(id ? '交易记录已更新' : '交易已记录');
+    },
+    [showToast],
+  );
+
+  const deleteTrade = useCallback(
+    (assetId: string, id: string) => {
+      const ts = nowIso();
+      setData((prev) => ({
+        ...prev,
+        assets: prev.assets.map((asset) =>
+          asset.id === assetId
+            ? {
+                ...asset,
+                trades: (asset.trades ?? []).filter((trade) => trade.id !== id),
+                updatedAt: ts,
+              }
+            : asset,
+        ),
+      }));
+      showToast('交易记录已删除', 'info');
+    },
+    [showToast],
+  );
+
+  const saveDividend = useCallback(
+    (assetId: string, input: StockDividendInput, id?: string) => {
+      const ts = nowIso();
+      setData((prev) => ({
+        ...prev,
+        assets: prev.assets.map((asset) =>
+          asset.id === assetId
+            ? {
+                ...asset,
+                dividends: id
+                  ? (asset.dividends ?? []).map((dividend) =>
+                      dividend.id === id ? { ...dividend, ...input } : dividend,
+                    )
+                  : [...(asset.dividends ?? []), { id: uid('dividend'), ...input, createdAt: ts }],
+                updatedAt: ts,
+              }
+            : asset,
+        ),
+      }));
+      showToast(id ? '分红记录已更新' : '分红已记录');
+    },
+    [showToast],
+  );
+
+  const deleteDividend = useCallback(
+    (assetId: string, id: string) => {
+      const ts = nowIso();
+      setData((prev) => ({
+        ...prev,
+        assets: prev.assets.map((asset) =>
+          asset.id === assetId
+            ? {
+                ...asset,
+                dividends: (asset.dividends ?? []).filter((dividend) => dividend.id !== id),
+                updatedAt: ts,
+              }
+            : asset,
+        ),
+      }));
+      showToast('分红记录已删除', 'info');
     },
     [showToast],
   );
@@ -838,6 +935,10 @@ export default function App() {
       closeConfirm,
       saveAsset,
       deleteAsset,
+      saveTrade,
+      deleteTrade,
+      saveDividend,
+      deleteDividend,
       saveLiability,
       deleteLiability,
       savePlan,
@@ -886,6 +987,10 @@ export default function App() {
       closeConfirm,
       saveAsset,
       deleteAsset,
+      saveTrade,
+      deleteTrade,
+      saveDividend,
+      deleteDividend,
       saveLiability,
       deleteLiability,
       savePlan,

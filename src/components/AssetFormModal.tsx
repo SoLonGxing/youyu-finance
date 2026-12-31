@@ -12,8 +12,9 @@ import {
 } from '../data/categories';
 import { ASSET_CATEGORY_FORM_CONFIG } from '../data/assetFields';
 import type { AssetFieldKey } from '../data/assetFields';
-import { DEFAULT_MATURITY_DATE, isValidDateKey } from '../lib/date';
-import { parseAmount } from '../lib/money';
+import { addMonthsKey, DEFAULT_MATURITY_DATE, isValidDateKey } from '../lib/date';
+import { calcSimpleInterest, formatTermLabel, formatTermMonths } from '../lib/interest';
+import { formatNumber, parseAmount } from '../lib/money';
 import { Modal } from './Modal';
 import { SheetChips, SheetRow, SheetSection } from './SheetForm';
 
@@ -30,6 +31,7 @@ interface FormErrors {
   maturityInterest?: string;
   coverageAmount?: string;
   annualPremium?: string;
+  feeRate?: string;
 }
 
 function parseRateInput(input: string): number | null {
@@ -42,6 +44,8 @@ function parseRateInput(input: string): number | null {
 }
 
 const INSURANCE_TYPE_OPTIONS = ['重疾险', '医疗险', '寿险', '意外险', '年金险', '财产险', '其他'];
+
+const DEPOSIT_TERM_OPTIONS = [1, 3, 6, 12, 24, 36, 60];
 
 export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () => void }) {
   const { data, today, saveAsset } = useApp();
@@ -66,6 +70,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
   const [annualRate, setAnnualRate] = useState(
     asset && asset.annualRate > 0 ? String(asset.annualRate) : '',
   );
+  const [termMonths, setTermMonths] = useState(asset?.termMonths ?? 0);
   const [startDate, setStartDate] = useState(asset?.startDate || today);
   const [costBasis, setCostBasis] = useState(
     asset && asset.costBasis > 0 ? String(asset.costBasis) : '',
@@ -80,6 +85,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
     asset && asset.annualPremium > 0 ? String(asset.annualPremium) : '',
   );
   const [premiumPeriod, setPremiumPeriod] = useState(asset?.premiumPeriod ?? '');
+  const [feeRate, setFeeRate] = useState(asset && asset.feeRate > 0 ? String(asset.feeRate) : '');
   const [note, setNote] = useState(asset?.note ?? '');
   const [errors, setErrors] = useState<FormErrors>({});
 
@@ -88,6 +94,41 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
   const hasField = (field: AssetFieldKey) => config.fields.includes(field);
   const labelFor = (field: AssetFieldKey, fallback: string) => config.labels[field] ?? fallback;
   const CategoryIcon = ASSET_CATEGORIES[category].icon;
+
+  const autoInterestPrincipalKey = config.autoInterest?.principal ?? null;
+  const usesAutoInterest = autoInterestPrincipalKey !== null;
+  const autoPrincipalLabel =
+    autoInterestPrincipalKey === 'costBasis'
+      ? labelFor('costBasis', '投入本金')
+      : config.balanceLabel;
+  const autoPrincipal =
+    autoInterestPrincipalKey === 'costBasis' ? parseAmount(costBasis) : parseAmount(balance);
+  const autoRate = parseRateInput(annualRate);
+  const autoInterestResult = usesAutoInterest
+    ? calcSimpleInterest(autoPrincipal ?? 0, autoRate ?? 0, startDate, maturityDate)
+    : null;
+  const autoInterestHint = (() => {
+    if (!usesAutoInterest) return undefined;
+    if (autoInterestResult) {
+      return `按单利估算 · 存期 ${formatTermLabel(autoInterestResult.term)}`;
+    }
+    if (category === 'investment') {
+      return '固收类填全本金、收益率和日期后自动计算，其他产品留空即可';
+    }
+    if (autoPrincipal === null || autoPrincipal <= 0) {
+      return `填写${autoPrincipalLabel}后自动计算`;
+    }
+    if (autoRate === null || autoRate <= 0) {
+      return `填写${labelFor('annualRate', '年利率')}后自动计算`;
+    }
+    if (!isValidDateKey(startDate)) {
+      return `请选择${labelFor('startDate', '起息日')}`;
+    }
+    if (maturityDate >= DEFAULT_MATURITY_DATE) {
+      return `无到期日，不计算${labelFor('maturityInterest', '到期利息')}`;
+    }
+    return `${labelFor('maturityDate', '到期日')}需晚于${labelFor('startDate', '起息日')}`;
+  })();
 
   const dictionary = data.institutions;
   const institutionOptions = Array.from(
@@ -114,6 +155,41 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
     setErrors({});
   };
 
+  const handleTermChange = (months: number) => {
+    setTermMonths(months);
+    if (months <= 0) return;
+    clearError('startDate');
+    clearError('maturityDate');
+    if (isValidDateKey(startDate)) {
+      setMaturityDate(addMonthsKey(startDate, months));
+    } else if (isValidDateKey(maturityDate) && maturityDate < DEFAULT_MATURITY_DATE) {
+      setStartDate(addMonthsKey(maturityDate, -months));
+    }
+  };
+
+  const handleStartDateChange = (next: string) => {
+    setStartDate(next);
+    clearError('startDate');
+    if (hasField('termMonths') && termMonths > 0 && isValidDateKey(next)) {
+      setMaturityDate(addMonthsKey(next, termMonths));
+      clearError('maturityDate');
+    }
+  };
+
+  const handleMaturityDateChange = (next: string) => {
+    setMaturityDate(next);
+    clearError('maturityDate');
+    if (
+      hasField('termMonths') &&
+      termMonths > 0 &&
+      isValidDateKey(next) &&
+      next < DEFAULT_MATURITY_DATE
+    ) {
+      setStartDate(addMonthsKey(next, -termMonths));
+      clearError('startDate');
+    }
+  };
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const nextErrors: FormErrors = {};
@@ -122,7 +198,8 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
     const parsedBalance = parseAmount(balance);
     const nextMaturityDate = maturityDate.trim() || today;
     const trimmedInterest = maturityInterest.trim();
-    const parsedInterest = trimmedInterest === '' ? 0 : parseAmount(trimmedInterest);
+    const parsedInterest =
+      usesAutoInterest || trimmedInterest === '' ? 0 : parseAmount(trimmedInterest);
     const trimmedCardLast4 = cardLast4.trim();
     const trimmedRate = annualRate.trim();
     const parsedRate = trimmedRate === '' ? 0 : parseRateInput(trimmedRate);
@@ -138,6 +215,8 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
     const parsedAnnualPremium =
       trimmedAnnualPremium === '' ? 0 : parseAmount(trimmedAnnualPremium);
     const trimmedPremiumPeriod = premiumPeriod.trim();
+    const trimmedFeeRate = feeRate.trim();
+    const parsedFeeRate = trimmedFeeRate === '' ? 0 : parseRateInput(trimmedFeeRate);
 
     if (!trimmedName) nextErrors.name = '请填写资产名称';
     if (!trimmedInstitution) nextErrors.institution = `请填写${config.institutionLabel}`;
@@ -147,7 +226,11 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
     if (!isValidDateKey(nextMaturityDate)) {
       nextErrors.maturityDate = `请选择正确的${labelFor('maturityDate', '到期日')}`;
     }
-    if (hasField('maturityInterest') && (parsedInterest === null || parsedInterest < 0)) {
+    if (
+      hasField('maturityInterest') &&
+      !usesAutoInterest &&
+      (parsedInterest === null || parsedInterest < 0)
+    ) {
       nextErrors.maturityInterest = '请输入不小于 0 的正确利息金额';
     }
     if (hasField('cardLast4') && trimmedCardLast4 && !/^\d{4}$/.test(trimmedCardLast4)) {
@@ -171,6 +254,12 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
     if (hasField('annualPremium') && (parsedAnnualPremium === null || parsedAnnualPremium < 0)) {
       nextErrors.annualPremium = '请输入不小于 0 的正确保费';
     }
+    if (
+      hasField('feeRate') &&
+      (parsedFeeRate === null || parsedFeeRate < 0 || parsedFeeRate > 100)
+    ) {
+      nextErrors.feeRate = '请输入 0–100 之间的手续费率';
+    }
 
     setErrors(nextErrors);
     if (
@@ -179,7 +268,8 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
       parsedInterest === null ||
       parsedCostBasis === null ||
       parsedCoverage === null ||
-      parsedAnnualPremium === null
+      parsedAnnualPremium === null ||
+      parsedFeeRate === null
     ) {
       return;
     }
@@ -192,9 +282,14 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
         institution: trimmedInstitution,
         balance: isBankCard ? 0 : (parsedBalance ?? 0),
         maturityDate: nextMaturityDate,
-        maturityInterest: hasField('maturityInterest') ? parsedInterest : 0,
+        maturityInterest: !hasField('maturityInterest')
+          ? 0
+          : usesAutoInterest
+            ? (autoInterestResult?.interest ?? 0)
+            : (parsedInterest ?? 0),
         cardLast4: hasField('cardLast4') ? trimmedCardLast4 : '',
         annualRate: hasField('annualRate') && parsedRate !== null ? parsedRate : 0,
+        termMonths: hasField('termMonths') ? termMonths : 0,
         startDate: hasField('startDate') ? trimmedStartDate : '',
         costBasis: hasField('costBasis') && parsedCostBasis !== null ? parsedCostBasis : 0,
         purchaseDate: hasField('purchaseDate') ? trimmedPurchaseDate : '',
@@ -204,6 +299,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
         annualPremium:
           hasField('annualPremium') && parsedAnnualPremium !== null ? parsedAnnualPremium : 0,
         premiumPeriod: hasField('premiumPeriod') ? trimmedPremiumPeriod : '',
+        feeRate: hasField('feeRate') && parsedFeeRate !== null ? parsedFeeRate : 0,
         note: note.trim(),
       },
       asset?.id,
@@ -218,6 +314,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
         className={`sheet-chip ${maturityDate === DEFAULT_MATURITY_DATE ? 'active' : ''}`}
         onClick={() => {
           setMaturityDate(DEFAULT_MATURITY_DATE);
+          setTermMonths(0);
           clearError('maturityDate');
         }}
       >
@@ -409,6 +506,31 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
                 </SheetRow>
               ) : null}
 
+              {hasField('termMonths') ? (
+                <SheetRow
+                  label={labelFor('termMonths', '存期')}
+                  htmlFor="asset-term-months"
+                  hint="选择存期后，修改起息日或到期日会自动计算另一个日期"
+                >
+                  <div className="sheet-select-wrap">
+                    <select
+                      id="asset-term-months"
+                      className="sheet-select"
+                      value={termMonths}
+                      onChange={(event) => handleTermChange(Number(event.target.value))}
+                    >
+                      <option value={0}>自定义 / 未选择</option>
+                      {DEPOSIT_TERM_OPTIONS.map((months) => (
+                        <option key={months} value={months}>
+                          {formatTermMonths(months)}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={14} className="sheet-select-chevron" aria-hidden="true" />
+                  </div>
+                </SheetRow>
+              ) : null}
+
               {hasField('startDate') ? (
                 <SheetRow
                   label={labelFor('startDate', '起息日')}
@@ -420,10 +542,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
                     type="date"
                     className="sheet-input sheet-input-date"
                     value={startDate}
-                    onChange={(event) => {
-                      setStartDate(event.target.value);
-                      clearError('startDate');
-                    }}
+                    onChange={(event) => handleStartDateChange(event.target.value)}
                     autoComplete="off"
                   />
                 </SheetRow>
@@ -461,10 +580,7 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
                       type="date"
                       className="sheet-input sheet-input-date"
                       value={maturityDate}
-                      onChange={(event) => {
-                        setMaturityDate(event.target.value);
-                        clearError('maturityDate');
-                      }}
+                      onChange={(event) => handleMaturityDateChange(event.target.value)}
                       autoComplete="off"
                     />
                   </SheetRow>
@@ -473,26 +589,73 @@ export function AssetFormModal({ asset, onClose }: { asset?: Asset; onClose: () 
               ) : null}
 
               {hasField('maturityInterest') ? (
+                usesAutoInterest ? (
+                  <SheetRow
+                    label={labelFor('maturityInterest', '到期利息')}
+                    htmlFor="asset-maturity-interest"
+                    hint={autoInterestHint}
+                  >
+                    <div className="sheet-money">
+                      <input
+                        id="asset-maturity-interest"
+                        className="sheet-input sheet-input-num sheet-input-readonly"
+                        value={
+                          autoInterestResult ? formatNumber(autoInterestResult.interest) : '0.00'
+                        }
+                        readOnly
+                        tabIndex={-1}
+                        aria-readonly="true"
+                      />
+                      <span className="sheet-affix">元</span>
+                    </div>
+                  </SheetRow>
+                ) : (
+                  <SheetRow
+                    label={labelFor('maturityInterest', '到期利息')}
+                    htmlFor="asset-maturity-interest"
+                    error={errors.maturityInterest}
+                  >
+                    <div className="sheet-money">
+                      <input
+                        id="asset-maturity-interest"
+                        className="sheet-input sheet-input-num"
+                        value={maturityInterest}
+                        onChange={(event) => {
+                          setMaturityInterest(event.target.value);
+                          clearError('maturityInterest');
+                        }}
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        autoComplete="off"
+                      />
+                    <span className="sheet-affix">元</span>
+                  </div>
+                  </SheetRow>
+                )
+              ) : null}
+
+              {hasField('feeRate') ? (
                 <SheetRow
-                  label={labelFor('maturityInterest', '到期利息')}
-                  htmlFor="asset-maturity-interest"
-                  error={errors.maturityInterest}
+                  label={labelFor('feeRate', '手续费率')}
+                  htmlFor="asset-fee-rate"
+                  error={errors.feeRate}
+                  hint="股票每笔买卖手续费 = 成交金额 × 手续费率"
                 >
                   <div className="sheet-money">
                     <input
-                      id="asset-maturity-interest"
+                      id="asset-fee-rate"
                       className="sheet-input sheet-input-num"
-                      value={maturityInterest}
+                      value={feeRate}
                       onChange={(event) => {
-                        setMaturityInterest(event.target.value);
-                        clearError('maturityInterest');
+                        setFeeRate(event.target.value);
+                        clearError('feeRate');
                       }}
                       inputMode="decimal"
                       placeholder="0.00"
                       autoComplete="off"
                     />
-                  <span className="sheet-affix">元</span>
-                </div>
+                    <span className="sheet-affix">%</span>
+                  </div>
                 </SheetRow>
               ) : null}
             </SheetSection>

@@ -13,6 +13,48 @@ export type AssetCategory =
 /** 资产属性：固定资产（房产、车辆等）或非固定资产（现金、存款、理财等） */
 export type AssetNature = 'fixed' | 'nonfixed';
 
+/** 股票 / 投资理财买卖方向 */
+export type TradeSide = 'buy' | 'sell';
+
+/** 股票买卖交易记录 */
+export interface StockTrade {
+  id: string;
+  side: TradeSide;
+  /** 交易日期 YYYY-MM-DD */
+  date: string;
+  /** 股数（支持小数） */
+  shares: number;
+  /** 成交价（元 / 股） */
+  price: number;
+  note: string;
+  createdAt: string;
+}
+
+export interface StockTradeInput {
+  side: TradeSide;
+  date: string;
+  shares: number;
+  price: number;
+  note: string;
+}
+
+/** 股票分红记录（现金分红） */
+export interface StockDividend {
+  id: string;
+  /** 到账日期 YYYY-MM-DD */
+  date: string;
+  /** 分红金额（元） */
+  amount: number;
+  note: string;
+  createdAt: string;
+}
+
+export interface StockDividendInput {
+  date: string;
+  amount: number;
+  note: string;
+}
+
 export type LiabilityCategory =
   | 'mortgage'
   | 'car'
@@ -49,13 +91,15 @@ export interface Asset {
   balance: number;
   /** 到期日 YYYY-MM-DD；活期等没有到期日的产品可用 9999-12-31 表示无到期日 */
   maturityDate: string;
-  /** 到期利息（元） */
+  /** 到期利息（元）；定期存款、投资理财按本金 × 年利率 × 存期自动计算（单利） */
   maturityInterest: number;
   /** 银行卡卡号尾号（可选，银行卡类别） */
   cardLast4: string;
   /** 年利率 / 年化收益率（%），活期、定期、投资理财使用 */
   annualRate: number;
-  /** 起息日 YYYY-MM-DD（定期存款）；不适用时为空字符串 */
+  /** 存期（自然月数，定期存款；0 表示未选择 / 自定义，不联动日期） */
+  termMonths: number;
+  /** 起息日 / 买入日期 YYYY-MM-DD（定期存款、投资理财）；不适用时为空字符串 */
   startDate: string;
   /** 投入本金 / 购入成本（投资理财、房产车辆）；不适用时为 0 */
   costBasis: number;
@@ -71,6 +115,12 @@ export interface Asset {
   annualPremium: number;
   /** 缴费期间（保险），如 20 年 / 一次性 / 终身 */
   premiumPeriod: string;
+  /** 手续费率（%，投资理财）：股票每笔买卖手续费 = 成交金额 × 手续费率 */
+  feeRate: number;
+  /** 股票买卖交易记录（投资理财） */
+  trades: StockTrade[];
+  /** 股票分红记录（投资理财） */
+  dividends: StockDividend[];
   note: string;
   createdAt: string;
   updatedAt: string;
@@ -86,6 +136,7 @@ export interface AssetInput {
   maturityInterest: number;
   cardLast4: string;
   annualRate: number;
+  termMonths: number;
   startDate: string;
   costBasis: number;
   purchaseDate: string;
@@ -94,6 +145,7 @@ export interface AssetInput {
   coverageAmount: number;
   annualPremium: number;
   premiumPeriod: string;
+  feeRate: number;
   note: string;
 }
 

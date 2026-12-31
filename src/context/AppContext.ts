@@ -11,6 +11,8 @@ import type {
   Page,
   PlanInput,
   ReminderItem,
+  StockDividendInput,
+  StockTradeInput,
   ToastAction,
   ToastItem,
   ToastTone,
@@ -47,6 +49,13 @@ export interface AppContextValue {
 
   saveAsset: (input: AssetInput, id?: string) => void;
   deleteAsset: (id: string) => void;
+
+  /** 股票买卖交易记录（投资理财资产） */
+  saveTrade: (assetId: string, input: StockTradeInput, id?: string) => void;
+  deleteTrade: (assetId: string, id: string) => void;
+  /** 股票分红记录（投资理财资产） */
+  saveDividend: (assetId: string, input: StockDividendInput, id?: string) => void;
+  deleteDividend: (assetId: string, id: string) => void;
 
   saveLiability: (input: LiabilityInput, id?: string) => void;
   /** 删除负债；planAction 控制关联还款计划：一并删除或保留为普通支出计划（默认保留） */

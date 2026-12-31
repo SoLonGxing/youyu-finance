@@ -13,11 +13,13 @@ export function SheetRow({
   label,
   htmlFor,
   error,
+  hint,
   children,
 }: {
   label: string;
   htmlFor?: string;
   error?: string;
+  hint?: string;
   children: ReactNode;
 }) {
   return (
@@ -36,6 +38,8 @@ export function SheetRow({
         <p className="sheet-row-error" role="alert">
           {error}
         </p>
+      ) : hint ? (
+        <p className="sheet-row-hint">{hint}</p>
       ) : null}
     </div>
   );

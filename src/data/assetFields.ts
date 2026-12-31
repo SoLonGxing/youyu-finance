@@ -12,7 +12,9 @@ export type AssetFieldKey =
   | 'insuranceType'
   | 'coverageAmount'
   | 'annualPremium'
-  | 'premiumPeriod';
+  | 'premiumPeriod'
+  | 'feeRate'
+  | 'termMonths';
 
 export interface AssetCategoryFormConfig {
   namePlaceholder: string;
@@ -22,6 +24,8 @@ export interface AssetCategoryFormConfig {
   balanceHint: string;
   fields: AssetFieldKey[];
   labels: Partial<Record<AssetFieldKey, string>>;
+  /** 有固定期限和利率的产品：按「本金 × 年利率 × 存期（单利）」自动计算到期利息 */
+  autoInterest?: { principal: 'balance' | 'costBasis' };
 }
 
 export const ASSET_CATEGORY_FORM_CONFIG: Record<AssetCategory, AssetCategoryFormConfig> = {
@@ -65,15 +69,17 @@ export const ASSET_CATEGORY_FORM_CONFIG: Record<AssetCategory, AssetCategoryForm
     namePlaceholder: '例如：三年定期存款',
     institutionLabel: '所属银行',
     institutionPlaceholder: '例如：招商银行',
-    balanceLabel: '当前余额 / 本金',
-    balanceHint: '填写这笔定期存款的本金或当前余额。',
-    fields: ['annualRate', 'startDate', 'maturityDate', 'maturityInterest'],
+    balanceLabel: '本金',
+    balanceHint: '填写存入的本金，到期利息会按本金、年利率和存期自动计算。',
+    fields: ['termMonths', 'annualRate', 'startDate', 'maturityDate', 'maturityInterest'],
     labels: {
+      termMonths: '存期',
       annualRate: '年利率',
       startDate: '起息日',
       maturityDate: '到期日',
       maturityInterest: '到期利息',
     },
+    autoInterest: { principal: 'balance' },
   },
   investment: {
     namePlaceholder: '例如：指数基金组合、股票账户',
@@ -81,13 +87,16 @@ export const ASSET_CATEGORY_FORM_CONFIG: Record<AssetCategory, AssetCategoryForm
     institutionPlaceholder: '例如：蚂蚁财富、招商证券',
     balanceLabel: '当前市值',
     balanceHint: '填写这笔投资当前的市值或账户余额。',
-    fields: ['costBasis', 'annualRate', 'maturityDate', 'maturityInterest'],
+    fields: ['costBasis', 'annualRate', 'startDate', 'maturityDate', 'maturityInterest', 'feeRate'],
     labels: {
       costBasis: '投入本金',
       annualRate: '年化收益率',
+      startDate: '买入日期',
       maturityDate: '到期日',
       maturityInterest: '到期收益 / 利息',
+      feeRate: '手续费率',
     },
+    autoInterest: { principal: 'costBasis' },
   },
   insurance: {
     namePlaceholder: '例如：平安福重疾险、百万医疗险',
@@ -144,6 +153,12 @@ export const ASSET_CATEGORY_FORM_CONFIG: Record<AssetCategory, AssetCategoryForm
     labels: {},
   },
 };
+
+export function assetAutoInterestPrincipal(
+  category: AssetCategory,
+): 'balance' | 'costBasis' | null {
+  return ASSET_CATEGORY_FORM_CONFIG[category].autoInterest?.principal ?? null;
+}
 
 export function assetCategorySupports(category: AssetCategory, field: AssetFieldKey): boolean {
   return ASSET_CATEGORY_FORM_CONFIG[category].fields.includes(field);
